@@ -26,7 +26,7 @@ Three identical bare-metal nodes (Lenovo M920s: i7-9700, 30 GB RAM, 1 TB NVMe on
 On Ubuntu, `get.rke2.io` installs the tarball to `/usr/local` and sets up the `rke2-server` systemd unit. The version is pinned in `RKE2_VERSION` below. Bump it deliberately, and keep `.tool-versions` kubectl within one minor version.
 
 ```bash
-RKE2_VERSION=v1.36.5+rke2r1   # stable channel as of 2026-10
+RKE2_VERSION=v1.36.7+rke2r1   # upgraded 2026-12-04
 
 # dagakube01
 sudo mkdir -p /etc/rancher/rke2 && sudo cp server-init.yaml /etc/rancher/rke2/config.yaml   # fill in token
