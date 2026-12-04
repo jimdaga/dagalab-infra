@@ -1,6 +1,6 @@
 # RKE2 on Ubuntu
 
-Three identical bare-metal nodes (8 cores, 30 GB RAM, 512 GB SSD, Ubuntu 26.04 LTS), all servers: HA etcd, with workloads scheduled on all three. AppArmor stays enabled.
+Three identical bare-metal nodes (Lenovo M920s: i7-9700, 30 GB RAM, 1 TB NVMe on dagakube01/03 since 2026-12, dagakube02 still a 512 GB SATA SSD until its NVMe arrives, Ubuntu 26.04 LTS), all servers: HA etcd, with workloads scheduled on all three. AppArmor stays enabled.
 
 | Node | IP | NIC |
 |------|----|-----|
@@ -19,6 +19,7 @@ Three identical bare-metal nodes (8 cores, 30 GB RAM, 512 GB SSD, Ubuntu 26.04 L
    - disables ufw, which conflicts with Canal
    - turns swap off and removes `/swap.img`
    - raises inotify limits
+   - pins the kernel to 7.0.0-38 (see [Kernel pin](#kernel-pin)); reboot afterwards
 
 ## Install
 
@@ -44,3 +45,22 @@ The kubeconfig is `/etc/rancher/rke2/rke2.yaml` on dagakube01. On the bastion it
 
 - RKE2 1.36+ installs **Traefik** by default. `rke2-traefik` and `rke2-traefik-crd` are disabled because envoy-gateway owns ingress and the Gateway API CRDs. Disabling the CRD chart after it has run leaves its CRDs behind; on a fresh cluster, delete the orphaned `*.traefik.io` / `gateway.networking.k8s.io` CRDs before installing envoy-gateway.
 - Built: 2026-10-09 on v1.36.5+rke2r1, one 3-member etcd.
+
+## Kernel pin
+
+Since 2026-12-04 all nodes boot **7.0.0-38-generic**, with `linux-generic`, `linux-image-generic` and `linux-headers-generic` on `apt-mark hold`.
+
+- **Why:** Ubuntu kernels from 7.0.0-42 crash .NET apps in containers: Jellyfin, ErsatzTV, Sonarr, Radarr, Prowlarr, Bazarr, Bookshelf.
+  - **Symptoms:** pods exit 139, or the in-container s6 supervisor restarts the app silently. The node's kernel log shows `traps: .NET BGC[...] general protection fault ... in ld-musl-x86_64.so.1` (Alpine images) or `... in libc.so.6` (Debian images).
+  - **Bug reports:** [Launchpad bug 2174483](https://bugs.launchpad.net/ubuntu/+source/linux/+bug/2174483); related: [dotnet/runtime#136603](https://github.com/dotnet/runtime/issues/136603).
+  - **How it was found:** after the NVMe rebuilds, nodes on 7.0.0-44 logged dozens of these faults a day and Jellyfin restarted 89 times. A node on 7.0.0-38 logged none.
+- **Effect:** apt still patches everything else, but no new kernel arrives, so kernel security fixes from 7.0.0-42 onwards are missing.
+- **Applied by:** `node-prep.sh` on new nodes. To skip it: `PIN_KERNEL=none`.
+- **Check:** `uname -r` on each node, and `apt-mark showhold`.
+- **Count the faults:** `sudo journalctl -k --since -24h | grep -c 'general protection'`.
+- **Removing it once a fixed kernel ships** (check the Launchpad bug), one node at a time:
+  1. Drain the node.
+  2. `sudo apt-mark unhold linux-generic linux-image-generic linux-headers-generic && sudo apt-get full-upgrade`
+  3. Set `GRUB_DEFAULT=0` in `/etc/default/grub`, then `sudo update-grub`.
+  4. Reboot, uncordon, and watch the fault count for a day.
+  5. Do the remaining nodes, then drop the pin from `node-prep.sh`, this section and CLAUDE.md.
