@@ -11,7 +11,7 @@ controllers:
       app:
         image:
           repository: ghcr.io/wizarrrr/wizarr
-          tag: v2026.10.1
+          tag: v2026.12.0
         env:
           TZ: America/New_York
           # behind Envoy: real client IP for its per-IP rate limits, https for generated links (one proxy hop)

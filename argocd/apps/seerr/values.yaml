@@ -14,7 +14,7 @@ controllers:
       app:
         image:
           repository: ghcr.io/seerr-team/seerr
-          tag: v3.5.0
+          tag: v3.5.2
         env:
           TZ: America/New_York
           LOG_LEVEL: info
