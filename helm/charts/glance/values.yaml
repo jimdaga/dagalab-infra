@@ -3,7 +3,7 @@
 # touches Glance's {{ }} templates. Edit those files; the checksum annotation rolls the pod.
 image:
   repository: glanceapp/glance
-  tag: v0.8.7
+  tag: v0.8.8
 
 timezone: America/New_York
 

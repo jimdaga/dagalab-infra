@@ -7,7 +7,7 @@ domains:
   - "*.dagaflix.com"
   - www.dagaflix.com
 
-image: favonia/cloudflare-ddns:1.17.1
+image: favonia/cloudflare-ddns:1.18.0
 
 # Secret in this namespace, synced from Vault secret/cloudflare by helm/charts/secret-stores
 apiTokenSecret:

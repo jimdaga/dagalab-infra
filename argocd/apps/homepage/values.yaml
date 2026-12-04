@@ -13,7 +13,7 @@ controllers:
       app:
         image:
           repository: ghcr.io/gethomepage/homepage
-          tag: v2.5.0
+          tag: v2.9.1
         env:
           TZ: America/New_York
           # Homepage refuses requests for hostnames not listed here
