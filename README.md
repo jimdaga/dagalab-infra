@@ -271,6 +271,7 @@ Test without an outage: `DRY_RUN=1 /usr/local/lib/dagalab/ups-shutdown.sh` on a 
 
 ## TODO
 
+- [ ] Remove the 7.0.0-38 kernel pin once Ubuntu ships a kernel that fixes Launchpad bug 2174483 (.NET GPF crashes); steps in `cluster/rke2/README.md` "Kernel pin"
 - [ ] kube-vip for an HA API endpoint (192.168.3.10)
 - [ ] Backups: Longhorn → S3/NAS, Vault raft snapshots, RKE2 etcd snapshots off-node. Includes the *arr apps: their built-in weekly backups land in `/config/Backups` on the same Longhorn volume, so nothing is off-cluster yet
 - [ ] Remote Terraform state
