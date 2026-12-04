@@ -13,7 +13,7 @@ spec:
   sources:
     - repoURL: docker.io/envoyproxy
       chart: gateway-helm
-      targetRevision: "v1.9.4"
+      targetRevision: "v1.10.0"
       helm:
         releaseName: envoy-gateway
         valueFiles:
