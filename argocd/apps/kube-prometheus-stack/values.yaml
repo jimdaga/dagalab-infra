@@ -8,7 +8,10 @@ grafana:
 
 prometheus:
   prometheusSpec:
-    retention: 15d
+    # ~0.7 GiB/day at current series count (2026-12). The size cap is a safety net for series growth: when the
+    # PVC nears full, the oldest blocks go first instead of Prometheus crashing on a full disk.
+    retention: 45d
+    retentionSize: 45GB
     # Pick up ServiceMonitors/PodMonitors from every app, not just this release
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
