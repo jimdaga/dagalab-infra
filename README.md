@@ -48,6 +48,8 @@ Lab devices hang off an unmanaged switch on the Cloud Gateway Ultra's **Port 3**
 
 If a device on Port 3 can't reach 192.168.3.1, run `sudo tcpdump -eni eth0 -c 10 arp` on it. Frames showing `802.1Q … vlan 3` mean the port is sending tagged traffic despite the UI. Flip the native VLAN to Default, apply, then set it back to Lab (3) to re-provision the port.
 
+**Planned: 10G node network.** Each node gets a ConnectX-4 Lx SFP+ card, cabled to a small SFP+ switch (MikroTik CRS305 or UniFi USW-Aggregation), and the node IPs move off the onboard I219. Today the I219 caps Longhorn rebuilds at 1GbE line rate, and it hangs after warm reboots. Design, the options considered and the cutover steps: `docs/superpowers/specs/2026-12-07-10g-node-network-design.md`.
+
 ### DNS
 
 Two zones, two owners:
@@ -273,6 +275,8 @@ Test without an outage: `DRY_RUN=1 /usr/local/lib/dagalab/ups-shutdown.sh` on a 
 
 - [ ] Remove the 7.0.0-38 kernel pin once Ubuntu ships a kernel that fixes Launchpad bug 2174483 (.NET GPF crashes); steps in `cluster/rke2/README.md` "Kernel pin"
 - [ ] kube-vip for an HA API endpoint (192.168.3.10)
+- [ ] 10G node network: buy 3× ConnectX-4 Lx (low-profile), DAC cables and an SFP+ switch, then cut over one node at a time (`docs/superpowers/specs/2026-12-07-10g-node-network-design.md`)
+- [ ] Postgres (for the webserver): CloudNativePG on node-local volumes (Longhorn `strict-local` 1 replica, or local-path), with Postgres doing the replication, never 3-replica Longhorn; barman-cloud backups (same spec, "Decision 1")
 - [ ] Backups: Longhorn → S3/NAS, Vault raft snapshots, RKE2 etcd snapshots off-node. Includes the *arr apps: their built-in weekly backups land in `/config/Backups` on the same Longhorn volume, so nothing is off-cluster yet
 - [ ] Remote Terraform state
 - [ ] Move `jimdaga.dev` DNS from IONOS to Cloudflare **after the NFL season** (lab experiments); then unpark external-dns
