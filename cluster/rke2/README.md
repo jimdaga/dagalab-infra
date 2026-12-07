@@ -1,6 +1,6 @@
 # RKE2 on Ubuntu
 
-Three identical bare-metal nodes (Lenovo M920s: i7-9700, 30 GB RAM, 1 TB NVMe on dagakube01/03 since 2026-12, dagakube02 still a 512 GB SATA SSD until its NVMe arrives, Ubuntu 26.04 LTS), all servers: HA etcd, with workloads scheduled on all three. AppArmor stays enabled.
+Three identical bare-metal nodes (Lenovo M920s: i7-9700, 30 GB RAM, Kingston NV3 1 TB NVMe since 2026-12, Ubuntu 26.04 LTS), all servers: HA etcd, with workloads scheduled on all three. AppArmor stays enabled.
 
 | Node | IP | NIC |
 |------|----|-----|
