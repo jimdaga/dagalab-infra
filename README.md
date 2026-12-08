@@ -253,6 +253,7 @@ Deploy order, so Jellyfin scans an already clean, ID-tagged library once:
     - ErsatzTV: each catalog channel's smart collection also matches its tag (`tag:"etv-<slug>"` for movies, `show_tag:"etv-<slug>"` for episodes), in `argocd/apps/ersatztv/smart-collections.yaml` (`scripts/ersatztv-setup.sh`). Road Trip and 90s Rewind schedule shows by name, so AI-picked shows only play once their schedule has an item for collection `Road Trip (AI picks)` / `90s Rewind` (one-time UI step). Jellyfin tag changes reach ErsatzTV at its next Jellyfin library sync.
     - AI provider: the workflow's **OpenAI model** node (`gpt-5-mini`) is the only provider-specific part. To switch, add another chat-model credential in `scripts/n8n-setup.py` and replace that sub-node (Anthropic / Gemini / Ollama Chat Model) in the workflow JSON; prompt, schema and the rest stay.
     - Workflows live in git: `n8n-setup.sh` overwrites the copies in n8n on every run (edit in the UI to experiment, then export the JSON into the repo).
+    - Existing library / anything the webhook missed: `scripts/n8n-backfill.sh [--dry-run] [--limit N] [--interval S]` sends every movie and show in Jellyfin's Movies + Shows libraries without `ai-reviewed` through the same webhook (`backfill: true`: no 2-min wait, no retries, no Discord post per item; one every 10 s) and prints a per-channel summary. Re-runnable; keys from the cluster secrets, no Vault token. Only imports trigger the workflow on their own: files added outside Sonarr/Radarr need a backfill run.
     - One-time steps (repeat only after losing its volume):
       1. `VAULT_TOKEN=... scripts/vault-bootstrap.sh` (generates `secret/n8n` `encryption-key` + `webhook-password`; must exist before n8n's first start).
       2. Put the OpenAI key in Vault yourself: `vault kv put secret/openai api-key=<key>`.
@@ -260,6 +261,7 @@ Deploy order, so Jellyfin scans an already clean, ID-tagged library once:
       4. `VAULT_TOKEN=... scripts/n8n-setup.sh`: owner `jim@lab.internal` (`secret/n8n` `owner-password`), public-API key (`secret/n8n` `api-key`), credentials (Jellyfin, webhook basic auth, OpenAI, Discord #media-noise), imports + activates the workflows.
       5. `scripts/arr-run.sh scripts/arr-wire.py` (adds the `n8n` Webhook connection to Radarr + Sonarr; needs the active workflow).
       6. `scripts/ersatztv-setup.sh` (smart collections); UniFi DNS: `n8n.lab.internal` → 192.168.3.201; `scripts/uptime-kuma-setup.sh`.
+      7. `scripts/n8n-backfill.sh` (reviews the existing library).
 
 ## UPS / power
 
