@@ -170,7 +170,7 @@ for name, a in APPS.items():
             for n, v in wwant.items():
                 setf(wh['fields'], n, v)
             st, r = call(u, k, 'POST', '/notification/test', wh)
-            if st not in (200, 202):
+            if st not in (200, 202, 204):   # Radarr 7 answers a passed test with 204
                 print(f'   n8n connection test FAILED {st} (is the curator workflow active? scripts/n8n-setup.sh): {r}'); ok = False
             else:
                 st, r = call(u, k, 'PUT' if wh.get('id') else 'POST', f'/notification/{wh["id"]}' if wh.get('id') else '/notification', wh)

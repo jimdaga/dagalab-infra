@@ -59,6 +59,12 @@ def data(r):
     return r.get('data', r) if isinstance(r, dict) else r
 
 
+def items(r):
+    """List responses: a bare list, {data: [...]} or (2.50+) {data: {items: [...]}}."""
+    d = data(r)
+    return d.get('items') if isinstance(d, dict) else d
+
+
 # 1) owner (only while n8n has none)
 st, s, _ = call('GET', '/rest/settings')
 if st != 200:
@@ -82,13 +88,15 @@ if API_KEY and call('GET', '/api/v1/workflows?limit=1', api=True)[0] == 200:
     log('api key: ok')
 else:
     st, keys, _ = call('GET', '/rest/api-keys')
-    for k in data(keys) or []:
+    if st != 200 or not isinstance(items(keys), list):
+        sys.exit(f'listing API keys failed: {st} {scrub(str(keys))}')
+    for k in items(keys):
         if k.get('label') == LABEL:
             call('DELETE', f'/rest/api-keys/{k["id"]}')
     st, scopes, _ = call('GET', '/rest/api-keys/scopes')
     body = {'label': LABEL, 'expiresAt': None}
     if st == 200:
-        body['scopes'] = data(scopes)
+        body['scopes'] = items(scopes)
     st, r, _ = call('POST', '/rest/api-keys', body)
     r = data(r) or {}
     API_KEY = r.get('rawApiKey') or r.get('apiKey') or ''
@@ -99,7 +107,9 @@ else:
 
 # 4) credentials, matched by name; always rewritten (stored secrets can't be read back to compare)
 st, existing, _ = call('GET', '/rest/credentials')
-have = {c['name']: c['id'] for c in data(existing) or []}
+if st != 200 or not isinstance(items(existing), list):
+    sys.exit(f'listing credentials failed: {st} {scrub(str(existing))}')
+have = {c['name']: c['id'] for c in items(existing)}
 cred_ids = {}
 for name, (ctype, cdata) in CREDENTIALS.items():
     body = {'name': name, 'type': ctype, 'data': cdata}
@@ -126,7 +136,7 @@ for path in sorted(glob.glob(os.path.join(E['WORKFLOWS_DIR'], '*.json'))):
     body = {'name': wf['name'], 'nodes': wf['nodes'], 'connections': wf['connections'],
             'settings': {k: v for k, v in wf.get('settings', {}).items() if k in ALLOWED_SETTINGS}}
     st, r, _ = call('GET', '/api/v1/workflows?name=' + urllib.parse.quote(wf['name']), api=True)
-    found = [w for w in data(r) or [] if w['name'] == wf['name']]
+    found = [w for w in items(r) or [] if w['name'] == wf['name']]
     if found:
         wid = found[0]['id']
         st, r, _ = call('PUT', f'/api/v1/workflows/{wid}', body, api=True)
