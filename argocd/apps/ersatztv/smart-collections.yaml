@@ -1,0 +1,48 @@
+# ErsatzTV smart collections (search queries), applied by scripts/ersatztv-setup.sh through ErsatzTV's API: created or
+# updated by name, never deleted (remove one in the UI). Channels, schedules and playouts have no API: they stay UI-managed
+# (README "Media stack plan" 10), and a schedule item points at a collection by name.
+#
+# `tag:"etv-<slug>"` / `show_tag:"etv-<slug>"` = picked for that channel by the n8n AI curator (helm/charts/n8n-workflows,
+# channels.yaml). Quote tags with a hyphen. Jellyfin tags reach ErsatzTV with its next Jellyfin library sync; playouts
+# pick up collection changes at their next rebuild.
+collections:
+  - name: TV Guide
+    query: type:remote_stream
+
+  # 7 Kids Club
+  - name: Kids Shows
+    query: >-
+      type:episode AND (show_title:"Curious George" OR show_title:"Daniel Tiger*" OR show_title:"Go, Dog. Go!"
+      OR show_tag:"etv-kids-club")
+  - name: Kids Movies
+    query: >-
+      (type:movie AND (genre:animation OR genre:family) AND NOT genre:horror AND NOT tag:christmas
+      AND NOT title:"Song of the South") OR (type:movie AND tag:"etv-kids-club")
+
+  # 13 Fright Night (AI-picked Christmas horror belongs here too)
+  - name: Fright Night
+    query: (type:movie AND genre:horror AND NOT tag:christmas) OR (type:movie AND tag:"etv-fright-night")
+
+  # 25 Christmas: TMDB keyword via Jellyfin, plus the curator's tag
+  - name: Christmas Movies
+    query: type:movie AND (tag:christmas OR tag:"etv-christmas")
+
+  # 30 Premiere: rule-only (rolling 3 years)
+  - name: Premiere
+    query: type:movie AND released_inthelast:"3 years" AND NOT tag:christmas
+
+  # 40 Road Trip: the schedule plays named shows; this collection adds the curator's picks (one schedule item)
+  - name: Road Trip (AI picks)
+    query: type:episode AND show_tag:"etv-road-trip"
+
+  # 80 Throwback Theater
+  - name: Throwback Theater
+    query: >-
+      (type:movie AND release_date:[1900-01-01 TO 1999-12-31] AND NOT genre:horror AND NOT tag:christmas
+      AND NOT title:"Song of the South") OR (type:movie AND tag:"etv-throwback-theater")
+
+  # 90 90s Rewind: the schedule plays named shows; this collection is those plus the curator's picks
+  - name: 90s Rewind
+    query: >-
+      type:episode AND (show_title:"The Simpsons" OR show_title:"South Park" OR show_title:"Freaks and Geeks"
+      OR show_tag:"etv-90s-rewind")

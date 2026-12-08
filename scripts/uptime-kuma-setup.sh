@@ -13,7 +13,10 @@ pod=${UK_POD:-$(kubectl -n uptime-kuma get pod -l app.kubernetes.io/name=uptime-
 tmp=$(mktemp -d)
 # the desired state holds the password and webhook: remove both copies however the run ends
 trap 'rm -rf "$tmp"; kubectl -n uptime-kuma exec "$pod" -- rm -f /tmp/uk-apply.js /tmp/uk-desired.json' EXIT
-(umask 077; python3 "$(dirname "$0")/uptime-kuma-setup.py" >"$tmp/desired.json")
+# needs PyYAML: the bastion has it; elsewhere (e.g. the Mac's Homebrew python) fall back to uv
+py=(python3)
+python3 -c 'import yaml' 2>/dev/null || { command -v uv >/dev/null && py=(uv run -q --with pyyaml python3); }
+(umask 077; "${py[@]}" "$(dirname "$0")/uptime-kuma-setup.py" >"$tmp/desired.json")
 kubectl -n uptime-kuma cp "$(dirname "$0")/uptime-kuma-apply.js" "$pod:/tmp/uk-apply.js"
 kubectl -n uptime-kuma cp "$tmp/desired.json" "$pod:/tmp/uk-desired.json"
 kubectl -n uptime-kuma exec "$pod" -- node /tmp/uk-apply.js /tmp/uk-desired.json "$@"
