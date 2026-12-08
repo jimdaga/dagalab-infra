@@ -19,6 +19,7 @@ guidelines: |
   An item may fit several channels, or none; never force a fit.
   Ratings are US ratings (MPAA for movies, TV Parental Guidelines for shows) as Jellyfin reports them;
   if the rating is missing, judge from what you know of the title.
+  Free-form tags: write decades as 1970s, 1980s, 1990s (never 80s or 90s).
 
 channels:
   - slug: kids-club
@@ -31,6 +32,31 @@ channels:
       Aimed at roughly ages 3-8: no horror, no intense peril, no crude humour as the main joke.
       Animated movies made mainly for adults (e.g. adult comedy, anime with mature themes) do not qualify.
       Exclude anything Christmas-themed (it goes on Christmas) and "Song of the South".
+
+  - slug: family
+    number: 8
+    name: Family
+    kinds: [movie, series]
+    description: Family viewing for all ages; a superset of Kids Club (everything on Kids Club plays here too) plus
+      family films and shows older kids and parents enjoy together.
+    notes: |
+      Everything that fits Kids Club also fits Family: pick both.
+      Beyond that: live-action and animated family movies and shows rated up to PG / TV-PG; PG-13 only for widely
+      accepted family films with mild content (classic family adventures like "Jumanji" or "The Goonies").
+      No horror, nothing whose main audience is adults, no crude or sexual humour as a main element.
+      Exclude anything Christmas-themed (it goes on Christmas) and "Song of the South".
+
+  - slug: comedy
+    number: 20
+    name: Comedy
+    kinds: [movie, series]
+    description: Comedy around the clock for grown-ups; comedy movies of every era and sitcoms / comedy series.
+    notes: |
+      Comedy must be the main point: rom-coms, buddy, slapstick, spoof, satire, dark and adult comedy, stand-up specials,
+      sitcoms and comedy series (live-action or adult animation). Any rating is fine.
+      Dramedies only if they're mostly played for laughs ("Ted Lasso", "Scrubs" yes; "Succession", "Shameless" no).
+      Not horror-comedy (Fright Night), not Christmas comedies (Christmas), not comedies made mainly for kids
+      (Kids Club / Family).
 
   - slug: fright-night
     number: 13
