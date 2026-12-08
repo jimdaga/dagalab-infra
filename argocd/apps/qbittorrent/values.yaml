@@ -39,13 +39,15 @@ controllers:
           UPDATER_PERIOD: 24h
           PORT_FORWARD_ONLY: "on"
           VPN_PORT_FORWARDING: "on"
-          # Push the forwarded port into qBittorrent whenever PIA assigns or renews it.
+          # Push the forwarded port into qBittorrent whenever PIA assigns or renews it, and after every
+          # tunnel reconnect. Bounce through port+1 first: a reconnect rebuilds tun0, and qBittorrent ignores
+          # an unchanged port, so it would keep its dead sockets (0 DHT nodes, every torrent stalled).
           # Needs "Bypass authentication for clients on localhost" in qBittorrent's Web UI settings.
           # app-template runs values through tpl, so Gluetun's {{PORTS}} placeholder is escaped.
           VPN_PORT_FORWARDING_UP_COMMAND: >-
-            /bin/sh -c 'wget -O- --retry-connrefused --post-data
-            "json={\"listen_port\":{{ "{{PORTS}}" }}}"
-            http://127.0.0.1:8080/api/v2/app/setPreferences 2>&1'
+            /bin/sh -c 'p={{ "{{PORTS}}" }}; u=http://127.0.0.1:8080/api/v2/app/setPreferences;
+            wget -O- --retry-connrefused --post-data "json={\"listen_port\":$((p+1))}" $u 2>&1; sleep 2;
+            wget -O- --retry-connrefused --post-data "json={\"listen_port\":$p}" $u 2>&1'
           # Let the Web UI (8080) and Gluetun's control server (8000, API-key protected; Homepage VPN widget)
           # through the firewall (Service traffic)
           FIREWALL_INPUT_PORTS: "8080,8000,9999"
