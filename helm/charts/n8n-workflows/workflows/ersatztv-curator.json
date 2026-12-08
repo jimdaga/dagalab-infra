@@ -34,24 +34,56 @@
         300
       ],
       "parameters": {
-        "jsCode": "// Sonarr/Radarr webhook -> one item to review, or nothing (connection tests, other events)\nconst b = $input.first().json.body || {};\nif (!['Download', 'ImportComplete'].includes(b.eventType)) return [];\nif (b.movie) return [{ json: { kind: 'movie', type: 'Movie', source: 'Radarr', title: b.movie.title, year: b.movie.year,\n  providerKey: 'Tmdb', providerId: String(b.movie.tmdbId || ''), path: b.movie.folderPath || '' } }];\nif (b.series) return [{ json: { kind: 'series', type: 'Series', source: 'Sonarr', title: b.series.title, year: b.series.year,\n  providerKey: 'Tvdb', providerId: String(b.series.tvdbId || ''), path: b.series.path || '' } }];\nreturn [];\n"
+        "jsCode": "// Sonarr/Radarr webhook -> one item to review, or nothing (connection tests, other events).\n// backfill: true (scripts/n8n-backfill.sh) = an item already in Jellyfin: no waiting, no retries, no Discord post.\nconst b = $input.first().json.body || {};\nif (!['Download', 'ImportComplete'].includes(b.eventType)) return [];\nconst backfill = b.backfill === true;\nif (b.movie) return [{ json: { kind: 'movie', type: 'Movie', source: 'Radarr', title: b.movie.title, year: b.movie.year,\n  providerKey: 'Tmdb', providerId: String(b.movie.tmdbId || ''), path: b.movie.folderPath || '', backfill } }];\nif (b.series) return [{ json: { kind: 'series', type: 'Series', source: 'Sonarr', title: b.series.title, year: b.series.year,\n  providerKey: 'Tvdb', providerId: String(b.series.tvdbId || ''), path: b.series.path || '', backfill } }];\nreturn [];\n"
       },
       "id": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "name": "Fresh import?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c0-ackfill }}",
+              "leftValue": "={{ $('Normalize').first().json.backfill }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000002"
     },
     {
       "name": "Let Jellyfin catch up",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        440,
-        300
+        550,
+        120
       ],
       "webhookId": "let-jellyfin-catch-up",
       "parameters": {
         "amount": 2,
         "unit": "minutes"
       },
-      "id": "00000000-0000-4000-8000-000000000002"
+      "id": "00000000-0000-4000-8000-000000000003"
     },
     {
       "name": "Find in Jellyfin",
@@ -99,7 +131,7 @@
           "name": "Jellyfin"
         }
       },
-      "id": "00000000-0000-4000-8000-000000000003"
+      "id": "00000000-0000-4000-8000-000000000004"
     },
     {
       "name": "Match item",
@@ -112,7 +144,7 @@
       "parameters": {
         "jsCode": "// Pick the Jellyfin item by TMDB/TVDB id (Jellyfin's title can differ), else by folder (same /data paths everywhere)\nconst n = $('Normalize').first().json;\nconst items = $input.first().json.Items || [];\nconst hit = items.find(i => n.providerId && (i.ProviderIds || {})[n.providerKey] === n.providerId)\n  || items.find(i => n.path && (i.Path || '').startsWith(n.path));\n// reviewed before (an upgrade, more episodes of a show): stop. Remove the ai-reviewed tag in Jellyfin to re-review.\nif (hit && (hit.Tags || []).includes('ai-reviewed')) return [];\nreturn [{ json: { found: !!hit, attempt: $runIndex + 1, item: hit || null } }];\n"
       },
-      "id": "00000000-0000-4000-8000-000000000004"
+      "id": "00000000-0000-4000-8000-000000000005"
     },
     {
       "name": "Found?",
@@ -131,7 +163,7 @@
           },
           "conditions": [
             {
-              "id": "son.found }}",
+              "id": "c0-n.found }}",
               "leftValue": "={{ $json.found }}",
               "operator": {
                 "type": "boolean",
@@ -144,7 +176,7 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8000-000000000005"
+      "id": "00000000-0000-4000-8000-000000000006"
     },
     {
       "name": "Try again?",
@@ -163,20 +195,29 @@
           },
           "conditions": [
             {
-              "id": "n.attempt }}",
+              "id": "c0-attempt }}",
               "leftValue": "={{ $json.attempt }}",
               "operator": {
                 "type": "number",
                 "operation": "lt"
               },
               "rightValue": 6
+            },
+            {
+              "id": "c1-ackfill }}",
+              "leftValue": "={{ $('Normalize').first().json.backfill }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
             }
           ],
           "combinator": "and"
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8000-000000000006"
+      "id": "00000000-0000-4000-8000-000000000007"
     },
     {
       "name": "Wait 5 min",
@@ -191,14 +232,46 @@
         "amount": 5,
         "unit": "minutes"
       },
-      "id": "00000000-0000-4000-8000-000000000007"
+      "id": "00000000-0000-4000-8000-000000000008"
+    },
+    {
+      "name": "Announce miss?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        620
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c0-ackfill }}",
+              "leftValue": "={{ $('Normalize').first().json.backfill }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000009"
     },
     {
       "name": "Report not found",
       "type": "n8n-nodes-base.discord",
       "typeVersion": 2,
       "position": [
-        1540,
+        1760,
         620
       ],
       "credentials": {
@@ -212,7 +285,7 @@
         "content": "=🤖 ErsatzTV curator: **{{ $('Normalize').first().json.title }} ({{ $('Normalize').first().json.year }})** isn't in Jellyfin after 30 minutes, not reviewed. Retry it from n8n → Executions.",
         "options": {}
       },
-      "id": "00000000-0000-4000-8000-000000000008"
+      "id": "00000000-0000-4000-8000-000000000010"
     },
     {
       "name": "Tag vocabulary",
@@ -248,7 +321,7 @@
           "name": "Jellyfin"
         }
       },
-      "id": "00000000-0000-4000-8000-000000000009"
+      "id": "00000000-0000-4000-8000-000000000011"
     },
     {
       "name": "Read channel catalog",
@@ -263,7 +336,7 @@
         "fileSelector": "/curator/channels.json",
         "options": {}
       },
-      "id": "00000000-0000-4000-8000-000000000010"
+      "id": "00000000-0000-4000-8000-000000000012"
     },
     {
       "name": "Parse catalog",
@@ -277,7 +350,7 @@
         "operation": "fromJson",
         "options": {}
       },
-      "id": "00000000-0000-4000-8000-000000000011"
+      "id": "00000000-0000-4000-8000-000000000013"
     },
     {
       "name": "Build prompt",
@@ -290,7 +363,7 @@
       "parameters": {
         "jsCode": "// Prompt = guidelines + channel catalog (channels.yaml) + existing ai-* tag vocabulary + the item's Jellyfin metadata\nconst n = $('Normalize').first().json;\nconst it = $('Match item').first().json.item;\nconst catalog = $json.data;\nconst vocab = ($('Tag vocabulary').first().json.Tags || [])\n  .filter(t => t.startsWith('ai-') && t !== 'ai-reviewed').map(t => t.slice(3)).sort();\nconst item = {\n  kind: n.kind,\n  title: it.Name,\n  year: it.ProductionYear || n.year || null,\n  rating: it.OfficialRating || null,\n  communityRating: it.CommunityRating || null,\n  genres: it.Genres || [],\n  studios: (it.Studios || []).map(s => s.Name).slice(0, 5),\n  keywords: (it.Tags || []).filter(t => !t.startsWith('ai-') && !t.startsWith('etv-')).slice(0, 30),\n  overview: it.Overview || '',\n};\nconst channels = (catalog.channels || []).map(c => ({ slug: c.slug, name: c.name, kinds: c.kinds, description: c.description, notes: c.notes }));\nconst prompt = [\n  'General guidelines:', catalog.guidelines || '(none)', '',\n  'Channel catalog (JSON):', JSON.stringify(channels, null, 1), '',\n  'Existing free-form tag vocabulary (reuse a tag when it fits): ' + (vocab.join(', ') || '(none yet)'), '',\n  'Item to review (JSON):', JSON.stringify(item, null, 1),\n].join('\\n');\nreturn [{ json: { prompt } }];\n"
       },
-      "id": "00000000-0000-4000-8000-000000000012"
+      "id": "00000000-0000-4000-8000-000000000014"
     },
     {
       "name": "Classify",
@@ -316,7 +389,7 @@
           ]
         }
       },
-      "id": "00000000-0000-4000-8000-000000000013"
+      "id": "00000000-0000-4000-8000-000000000015"
     },
     {
       "name": "OpenAI model",
@@ -340,7 +413,7 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8000-000000000014"
+      "id": "00000000-0000-4000-8000-000000000016"
     },
     {
       "name": "Result schema",
@@ -354,7 +427,7 @@
         "schemaType": "manual",
         "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"channels\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"slug\": {\n            \"type\": \"string\"\n          },\n          \"why\": {\n            \"type\": \"string\"\n          }\n        },\n        \"required\": [\n          \"slug\",\n          \"why\"\n        ]\n      }\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"channels\",\n    \"tags\",\n    \"summary\"\n  ]\n}"
       },
-      "id": "00000000-0000-4000-8000-000000000015"
+      "id": "00000000-0000-4000-8000-000000000017"
     },
     {
       "name": "Build tags",
@@ -367,7 +440,7 @@
       "parameters": {
         "jsCode": "// Validate the AI's answer against the catalog and turn it into Jellyfin tags + the Discord message\nconst out = $json.output || {};\nconst n = $('Normalize').first().json;\nconst it = $('Match item').first().json.item;\nconst catalog = $('Parse catalog').first().json.data;\nconst bySlug = Object.fromEntries((catalog.channels || []).map(c => [c.slug, c]));\nconst seen = new Set();\nconst picks = (out.channels || []).filter(c => bySlug[c.slug] && bySlug[c.slug].kinds.includes(n.kind) && !seen.has(c.slug) && seen.add(c.slug));\nconst norm = t => String(t).toLowerCase().replace(/^ai-/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');\nconst free = [...new Set((out.tags || []).map(norm).filter(t => t && t !== 'reviewed'))].slice(0, 8);\nconst add = [...picks.map(c => 'etv-' + c.slug), ...free.map(t => 'ai-' + t), 'ai-reviewed'];\nconst title = `${it.Name} (${it.ProductionYear || n.year || '?'})`;\nconst lines = picks.length\n  ? picks.map(c => `• **${bySlug[c.slug].number} ${bySlug[c.slug].name}**: ${c.why}`)\n  : ['• no channel'];\nconst message = [`🤖 **${title}** (${n.kind})`, ...lines,\n  `Tags: ${free.map(t => '`' + t + '`').join(' ') || 'none'}`, `> ${out.summary || ''}`].join('\\n').slice(0, 1900);\nreturn [{ json: { itemId: it.Id, title, add, message } }];\n"
       },
-      "id": "00000000-0000-4000-8000-000000000016"
+      "id": "00000000-0000-4000-8000-000000000018"
     },
     {
       "name": "Jellyfin users",
@@ -390,7 +463,7 @@
           "name": "Jellyfin"
         }
       },
-      "id": "00000000-0000-4000-8000-000000000017"
+      "id": "00000000-0000-4000-8000-000000000019"
     },
     {
       "name": "Pick admin",
@@ -403,7 +476,7 @@
       "parameters": {
         "jsCode": "// /Users comes back as one n8n item per user: keep the first administrator\nconst admin = $input.all().map(i => i.json).find(u => (u.Policy || {}).IsAdministrator);\nif (!admin) throw new Error('no Jellyfin administrator found');\nreturn [{ json: { userId: admin.Id } }];\n"
       },
-      "id": "00000000-0000-4000-8000-000000000018"
+      "id": "00000000-0000-4000-8000-000000000020"
     },
     {
       "name": "Get full item",
@@ -426,7 +499,7 @@
           "name": "Jellyfin"
         }
       },
-      "id": "00000000-0000-4000-8000-000000000019"
+      "id": "00000000-0000-4000-8000-000000000021"
     },
     {
       "name": "Set tags",
@@ -439,7 +512,7 @@
       "parameters": {
         "jsCode": "// Full item from Jellyfin + our tags (existing tags, e.g. TMDB keywords, are kept). POST /Items/{id} wants the whole item.\nconst item = $input.first().json;\nitem.Tags = [...new Set([...(item.Tags || []), ...$('Build tags').first().json.add])];\n// read-only media/playback data: not used by the update, and Jellyfin 12 can't deserialize its own Trickplay field (500)\nfor (const k of ['Trickplay', 'MediaSources', 'MediaStreams', 'Chapters', 'ImageBlurHashes', 'UserData']) delete item[k];\nreturn [{ json: item }];\n"
       },
-      "id": "00000000-0000-4000-8000-000000000020"
+      "id": "00000000-0000-4000-8000-000000000022"
     },
     {
       "name": "Save item",
@@ -466,14 +539,46 @@
           "name": "Jellyfin"
         }
       },
-      "id": "00000000-0000-4000-8000-000000000021"
+      "id": "00000000-0000-4000-8000-000000000023"
+    },
+    {
+      "name": "Announce?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c0-ackfill }}",
+              "leftValue": "={{ $('Normalize').first().json.backfill }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000024"
     },
     {
       "name": "Report",
       "type": "n8n-nodes-base.discord",
       "typeVersion": 2,
       "position": [
-        3840,
+        4060,
         200
       ],
       "credentials": {
@@ -487,7 +592,7 @@
         "content": "={{ $('Build tags').first().json.message }}",
         "options": {}
       },
-      "id": "00000000-0000-4000-8000-000000000022"
+      "id": "00000000-0000-4000-8000-000000000025"
     }
   ],
   "connections": {
@@ -506,7 +611,25 @@
       "main": [
         [
           {
+            "node": "Fresh import?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fresh import?": {
+      "main": [
+        [
+          {
             "node": "Let Jellyfin catch up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find in Jellyfin",
             "type": "main",
             "index": 0
           }
@@ -573,6 +696,17 @@
             "index": 0
           }
         ],
+        [
+          {
+            "node": "Announce miss?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Announce miss?": {
+      "main": [
         [
           {
             "node": "Report not found",
@@ -726,6 +860,17 @@
       ]
     },
     "Save item": {
+      "main": [
+        [
+          {
+            "node": "Announce?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Announce?": {
       "main": [
         [
           {
