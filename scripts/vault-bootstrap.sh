@@ -68,6 +68,17 @@ for app in prowlarr radarr sonarr bookshelf gluetun; do   # gluetun: API key for
   fi
 done
 
+# Recyclarr 9 server API key (>= 32 chars; the server won't start without one) and the Unpackerr 1.x key Prometheus
+# uses to scrape /metrics (60-150 chars). Never overwritten once present.
+if ! exists recyclarr; then
+  v kv put secret/recyclarr api-key="$(openssl rand -hex 32)" >/dev/null
+  echo "generated secret/recyclarr api-key" >&2
+fi
+if ! exists unpackerr; then
+  v kv put secret/unpackerr metrics-api-key="$(openssl rand -hex 40)" >/dev/null
+  echo "generated secret/unpackerr metrics-api-key" >&2
+fi
+
 # n8n: the credential encryption key must exist before its first start (losing it makes stored credentials unreadable),
 # and the Sonarr/Radarr -> n8n webhook password is shared by scripts/arr-wire.py and scripts/n8n-setup.sh.
 # Never overwritten once present; n8n-setup.sh adds owner-email/owner-password/api-key to the same secret (kv patch).
