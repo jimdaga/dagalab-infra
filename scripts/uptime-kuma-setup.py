@@ -59,6 +59,8 @@ EXTRA = {
     'Internet': ping('1.1.1.1'),
     # the tunnel itself: when this is down, the Public monitors are failing because of the VPN, not the services
     'VPN proxy (PIA)': dict(http('https://www.cloudflare.com/cdn-cgi/trace'), viaProxy=True),
+    # qBittorrent's tunnel (Gluetun health server: 500 while it can't connect, e.g. a stale PIA server list)
+    'qBittorrent VPN (PIA)': http('http://qbittorrent.media.svc.cluster.local:9999/'),
 }
 for name, m in EXTRA.items():
     monitors[name] = dict(m, group='Infrastructure')

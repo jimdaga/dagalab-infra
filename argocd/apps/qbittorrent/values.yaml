@@ -10,8 +10,21 @@ controllers:
       dnsConfig:
         nameservers:
           - 127.0.0.1
+          # fallback for gluetun-servers below, which runs before Gluetun's DNS exists. Once Gluetun is up its firewall
+          # only lets traffic out through the tunnel, so this can never resolve around the VPN.
+          - 1.1.1.1
     initContainers:
+      # Fetch PIA's current server list before the VPN starts (no Gluetun firewall yet, so it can reach PIA's API).
+      # The list baked into the image goes stale when PIA renumbers a region (Dec 2026: every Toronto/Montreal IP
+      # changed and the tunnel never came up), and Gluetun's own UPDATER_PERIOD can't help then: it only runs through
+      # the tunnel. Each pod start refreshes it.
+      gluetun-servers:
+        image:
+          repository: qmcgaw/gluetun
+          tag: v3.41.3
+        args: [update, -enduser, -providers, private internet access]
       gluetun:
+        dependsOn: gluetun-servers
         image:
           repository: qmcgaw/gluetun
           tag: v3.41.3
@@ -35,7 +48,9 @@ controllers:
             http://127.0.0.1:8080/api/v2/app/setPreferences 2>&1'
           # Let the Web UI (8080) and Gluetun's control server (8000, API-key protected; Homepage VPN widget)
           # through the firewall (Service traffic)
-          FIREWALL_INPUT_PORTS: "8080,8000"
+          FIREWALL_INPUT_PORTS: "8080,8000,9999"
+          # health server (200 = tunnel up, 500 = down) on the pod IP: Uptime Kuma checks it (scripts/uptime-kuma-setup.py)
+          HEALTH_SERVER_ADDRESS: ":9999"
           TZ: America/New_York
         envFrom:
           - secretRef:
@@ -66,6 +81,8 @@ service:
         port: 8080
       gluetun:
         port: 8000   # Gluetun control server (VPN status), API key required
+      vpn-health:
+        port: 9999   # Gluetun health: 200 while the tunnel works, 500 when it doesn't (no secrets)
 
 persistence:
   config:
@@ -76,6 +93,15 @@ persistence:
       qbittorrent:
         app:
           - path: /config
+  # PIA server list from gluetun-servers, read by gluetun (it prefers /gluetun/servers.json when newer than the image's)
+  gluetun:
+    type: emptyDir
+    advancedMounts:
+      qbittorrent:
+        gluetun-servers:
+          - path: /gluetun
+        gluetun:
+          - path: /gluetun
   tun:
     type: hostPath
     hostPath: /dev/net/tun
