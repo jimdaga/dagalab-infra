@@ -64,6 +64,18 @@ externalSecrets:
       - secretKey: SONARR__AUTH__APIKEY   # Servarr env override for config.xml <ApiKey>
         key: sonarr
         property: api-key
+  - name: recyclarr
+    namespace: media
+    data:
+      - secretKey: RECYCLARR_API_KEY   # Recyclarr 9 server API key (the CLI inside the pod uses it too)
+        key: recyclarr
+        property: api-key
+  - name: unpackerr
+    namespace: media
+    data:
+      - secretKey: metrics-api-key   # Unpackerr 1.x /metrics key; also the ServiceMonitor's bearer token
+        key: unpackerr
+        property: metrics-api-key
   - name: bookshelf
     namespace: media
     data:
