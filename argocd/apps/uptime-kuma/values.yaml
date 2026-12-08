@@ -30,6 +30,18 @@ controllers:
       dnsConfig:
         nameservers:
           - 127.0.0.1
+          # fallback for gluetun-servers below, which runs before Gluetun's DNS exists. Once Gluetun is up its firewall
+          # only lets traffic out through the tunnel, so this can never resolve around the VPN.
+          - 1.1.1.1
+    initContainers:
+      # Fetch PIA's current server list before the VPN starts, as in qbittorrent. PIA renumbers regions (Dec 2026:
+      # the US ones too); a running tunnel survives that, but the next reconnect (2026-12-08 power blip) only knew
+      # dead IPs and retried them for good. UPDATER_PERIOD can't help then: it only runs through the tunnel.
+      gluetun-servers:
+        image:
+          repository: qmcgaw/gluetun
+          tag: v3.41.3
+        args: [update, -enduser, -providers, private internet access]
     containers:
       app:
         image:
@@ -48,7 +60,9 @@ controllers:
           HTTPPROXY_LISTENING_ADDRESS: ":8888"
           # Service traffic: proxy (8888) and Gluetun's control server (8000, API key; Homepage's VPN widget).
           # The NetworkPolicy below limits who may connect.
-          FIREWALL_INPUT_PORTS: "8888,8000"
+          FIREWALL_INPUT_PORTS: "8888,8000,9999"
+          # health server (200 = tunnel up, 500 = down) for the probes below
+          HEALTH_SERVER_ADDRESS: ":9999"
           TZ: America/New_York
         envFrom:
           - secretRef:
@@ -59,6 +73,24 @@ controllers:
           capabilities:
             add:
               - NET_ADMIN
+        probes:
+          # Gluetun restarts OpenVPN itself, but only among the servers it knows. If the tunnel stays down for
+          # ~5 min, restart the container: it reconnects from scratch, with the list from /gluetun (kept fresh by
+          # UPDATER_PERIOD while the tunnel was up). A full pod restart also re-runs gluetun-servers.
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              httpGet: {path: /, port: 9999}
+              periodSeconds: 15
+              failureThreshold: 20
+          liveness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet: {path: /, port: 9999}
+              periodSeconds: 30
+              failureThreshold: 10
         resources:
           requests:
             cpu: 20m
@@ -115,6 +147,15 @@ persistence:
       uptime-kuma:
         app:
           - path: /app/data
+  # PIA server list from gluetun-servers, read by gluetun (it prefers /gluetun/servers.json when newer than the image's)
+  gluetun:
+    type: emptyDir
+    advancedMounts:
+      vpn-proxy:
+        gluetun-servers:
+          - path: /gluetun
+        app:
+          - path: /gluetun
   tun:
     type: hostPath
     hostPath: /dev/net/tun
