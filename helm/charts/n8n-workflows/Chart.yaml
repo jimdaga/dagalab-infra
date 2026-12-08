@@ -1,0 +1,5 @@
+apiVersion: v2
+name: n8n-workflows
+description: n8n glue - the ErsatzTV channel catalog read by the curator workflow (workflows/ are imported by scripts/n8n-setup.sh)
+type: application
+version: 0.1.0

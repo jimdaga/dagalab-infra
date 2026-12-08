@@ -67,3 +67,11 @@ for app in prowlarr radarr sonarr bookshelf gluetun; do   # gluetun: API key for
     echo "generated secret/$app api-key" >&2
   fi
 done
+
+# n8n: the credential encryption key must exist before its first start (losing it makes stored credentials unreadable),
+# and the Sonarr/Radarr -> n8n webhook password is shared by scripts/arr-wire.py and scripts/n8n-setup.sh.
+# Never overwritten once present; n8n-setup.sh adds owner-email/owner-password/api-key to the same secret (kv patch).
+if ! exists n8n; then
+  v kv put secret/n8n encryption-key="$(openssl rand -hex 32)" webhook-password="$(openssl rand -hex 24)" >/dev/null
+  echo "generated secret/n8n encryption-key + webhook-password" >&2
+fi

@@ -16,8 +16,8 @@ AUTH = 'MediaBrowser Client="dagalab-setup", Device="cli", DeviceId="dagalab-set
 LIBS = [('Movies', 'movies', '/data/movies'), ('Shows', 'tvshows', '/data/tv'), ('Theme Parks', 'homevideos', '/data/theme-parks'),
         ('Sports', 'tvshows', '/data/sports'),   # games from scripts/sports-dl.py, metadata only from its .nfo files
         ('Theme Park Audio', 'music', '/data/theme-park-audio')]   # park background music albums
-KEY_APPS = ['homepage', 'seerr', 'arr', 'wizarr', 'ersatztv']   # arr: Sonarr/Radarr tell Jellyfin to refresh after imports; wizarr: creates invited users
-# ersatztv: reads the library (its Jellyfin media source)
+KEY_APPS = ['homepage', 'seerr', 'arr', 'wizarr', 'ersatztv', 'n8n']   # arr: Sonarr/Radarr tell Jellyfin to refresh after imports; wizarr: creates invited users
+# ersatztv: reads the library (its Jellyfin media source); n8n: the ErsatzTV curator workflow reads items and writes their tags
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
 
@@ -159,7 +159,7 @@ for u in users:
 # 6) API keys for other apps
 st, keys = call('GET', '/Auth/Keys', token=T)
 items = {k['AppName']: k['AccessToken'] for k in keys.get('Items', [])}
-MANAGED = {'homepage', 'seerr', 'arr', 'wizarr', 'ersatztv'}   # keys this script has ever created; never touch keys other apps made (e.g. Seerr's own "Seerr")
+MANAGED = {'homepage', 'seerr', 'arr', 'wizarr', 'ersatztv', 'n8n'}   # keys this script has ever created; never touch keys other apps made (e.g. Seerr's own "Seerr")
 for app in [a for a in items if a in MANAGED and a not in KEY_APPS]:   # revoke our keys no app uses any more
     st, _ = call('DELETE', f'/Auth/Keys/{items.pop(app)}', token=T)
     log(f'api key {app}: no longer used, revoked ({st})')

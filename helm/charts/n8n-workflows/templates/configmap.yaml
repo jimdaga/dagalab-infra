@@ -1,0 +1,9 @@
+# channels.yaml (YAML for humans) -> channels.json (the curator workflow's "Extract from File" node reads JSON).
+# Mounted into the n8n pod at /curator; edits apply to the next run, no restart or re-import needed.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: n8n-curator
+data:
+  channels.json: |
+{{ .Files.Get "channels.yaml" | fromYaml | toPrettyJson | indent 4 }}
