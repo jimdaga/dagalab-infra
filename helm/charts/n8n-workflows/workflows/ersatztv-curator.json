@@ -370,7 +370,7 @@
       "id": "00000000-0000-4000-8000-000000000016"
     },
     {
-      "name": "Get full item",
+      "name": "Jellyfin users",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -379,7 +379,7 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "={{ 'http://jellyfin.media.svc.cluster.local:8096/Items/' + $json.itemId }}",
+        "url": "http://jellyfin.media.svc.cluster.local:8096/Users",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {}
@@ -393,7 +393,7 @@
       "id": "00000000-0000-4000-8000-000000000017"
     },
     {
-      "name": "Set tags",
+      "name": "Pick admin",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -401,16 +401,52 @@
         200
       ],
       "parameters": {
-        "jsCode": "// Full item from Jellyfin + our tags (existing tags, e.g. TMDB keywords, are kept). POST /Items/{id} wants the whole item.\nconst item = $input.first().json;\nitem.Tags = [...new Set([...(item.Tags || []), ...$('Build tags').first().json.add])];\nreturn [{ json: item }];\n"
+        "jsCode": "// /Users comes back as one n8n item per user: keep the first administrator\nconst admin = $input.all().map(i => i.json).find(u => (u.Policy || {}).IsAdministrator);\nif (!admin) throw new Error('no Jellyfin administrator found');\nreturn [{ json: { userId: admin.Id } }];\n"
       },
       "id": "00000000-0000-4000-8000-000000000018"
+    },
+    {
+      "name": "Get full item",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3180,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://jellyfin.media.svc.cluster.local:8096/Items/' + $('Build tags').first().json.itemId + '?userId=' + $json.userId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@cred:Jellyfin",
+          "name": "Jellyfin"
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000019"
+    },
+    {
+      "name": "Set tags",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3400,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Full item from Jellyfin + our tags (existing tags, e.g. TMDB keywords, are kept). POST /Items/{id} wants the whole item.\nconst item = $input.first().json;\nitem.Tags = [...new Set([...(item.Tags || []), ...$('Build tags').first().json.add])];\n// read-only media/playback data: not used by the update, and Jellyfin 12 can't deserialize its own Trickplay field (500)\nfor (const k of ['Trickplay', 'MediaSources', 'MediaStreams', 'Chapters', 'ImageBlurHashes', 'UserData']) delete item[k];\nreturn [{ json: item }];\n"
+      },
+      "id": "00000000-0000-4000-8000-000000000020"
     },
     {
       "name": "Save item",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3180,
+        3620,
         200
       ],
       "parameters": {
@@ -430,14 +466,14 @@
           "name": "Jellyfin"
         }
       },
-      "id": "00000000-0000-4000-8000-000000000019"
+      "id": "00000000-0000-4000-8000-000000000021"
     },
     {
       "name": "Report",
       "type": "n8n-nodes-base.discord",
       "typeVersion": 2,
       "position": [
-        3400,
+        3840,
         200
       ],
       "credentials": {
@@ -451,7 +487,7 @@
         "content": "={{ $('Build tags').first().json.message }}",
         "options": {}
       },
-      "id": "00000000-0000-4000-8000-000000000020"
+      "id": "00000000-0000-4000-8000-000000000022"
     }
   ],
   "connections": {
@@ -635,6 +671,28 @@
       ]
     },
     "Build tags": {
+      "main": [
+        [
+          {
+            "node": "Jellyfin users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jellyfin users": {
+      "main": [
+        [
+          {
+            "node": "Pick admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick admin": {
       "main": [
         [
           {
