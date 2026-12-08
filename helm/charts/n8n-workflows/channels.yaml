@@ -1,0 +1,80 @@
+# ErsatzTV channel catalog for the n8n "ErsatzTV curator" workflow (workflows/ersatztv-curator.json).
+# On every Sonarr/Radarr import the AI reads this file, picks the channels a movie/show fits and adds Jellyfin tags:
+#   etv-<slug>   the item belongs on that channel (each channel's smart collection includes `tag:"etv-<slug>"`)
+#   ai-<tag>     free-form descriptive tags, also for items that fit no channel: audit them later for new channel ideas
+#                (Jellyfin: filter the library by tag; ErsatzTV search: `tag:"ai-heist"`)
+#   ai-reviewed  marker: the item was reviewed and is skipped from now on (remove it in Jellyfin to re-review)
+#
+# Fields per channel:
+#   slug         tag suffix; changing it orphans the old tags (and the smart collection query must follow)
+#   kinds        movie and/or series: which items the AI may put on it
+#   description  what the channel is
+#   notes        free-form rules for the AI, followed strictly (ratings, exclusions, edge cases); plain English
+#
+# Channels that are rule-only (no AI needed) are left out: 1 TV Guide, 10 The Office (one show),
+# 30 Premiere (released in the last 3 years). Editing this file needs no restart: the ConfigMap is re-read every run.
+
+guidelines: |
+  This is a family household (two adults, young kids). Be conservative with anything for kids.
+  An item may fit several channels, or none; never force a fit.
+  Ratings are US ratings (MPAA for movies, TV Parental Guidelines for shows) as Jellyfin reports them;
+  if the rating is missing, judge from what you know of the title.
+
+channels:
+  - slug: kids-club
+    number: 7
+    name: Kids Club
+    kinds: [movie, series]
+    description: Daytime kids' channel; preschool and young-kid shows, then family and animated movies.
+    notes: |
+      Must be rated G, PG, TV-Y, TV-Y7, TV-G or TV-PG; nothing PG-13 or higher.
+      Aimed at roughly ages 3-8: no horror, no intense peril, no crude humour as the main joke.
+      Animated movies made mainly for adults (e.g. adult comedy, anime with mature themes) do not qualify.
+      Exclude anything Christmas-themed (it goes on Christmas) and "Song of the South".
+
+  - slug: fright-night
+    number: 13
+    name: Fright Night
+    kinds: [movie]
+    description: Horror movies around the clock.
+    notes: |
+      Horror and horror-comedy: slashers, supernatural, creature features, zombie, found footage.
+      Thrillers only if they are genuinely scary (e.g. "The Silence of the Lambs" yes, a plain crime thriller no).
+      Christmas horror goes here, not on Christmas.
+
+  - slug: christmas
+    number: 25
+    name: Christmas
+    kinds: [movie]
+    description: Christmas and holiday movies, all season.
+    notes: |
+      Christmas (or the holiday season) must be central to the story, not just the backdrop of one scene.
+      Classic edge cases like "Die Hard" are in.
+      No horror.
+
+  - slug: throwback-theater
+    number: 80
+    name: Throwback Theater
+    kinds: [movie]
+    description: Crowd-pleasing movies from before 2000.
+    notes: |
+      Released before 2000 only. Favour well-loved, rewatchable movies (comedies, adventure, action, classics).
+      No horror, no Christmas movies, not "Song of the South".
+
+  - slug: road-trip
+    number: 40
+    name: Road Trip
+    kinds: [series]
+    description: Unscripted travel, food and car shows (Parts Unknown, Top Gear, The Grand Tour, Kitchen Nightmares).
+    notes: |
+      Unscripted / documentary-style series about travel, food, cooking competitions or cars.
+      Scripted dramas set on the road do not qualify.
+
+  - slug: 90s-rewind
+    number: 90
+    name: 90s Rewind
+    kinds: [series]
+    description: Sitcoms and animated comedies from the 1990s (The Simpsons, South Park, Freaks and Geeks).
+    notes: |
+      The series must have premiered between 1989 and 2001 (or be strongly associated with the 90s).
+      Comedies and animated comedies; no dramas, no kids' shows.

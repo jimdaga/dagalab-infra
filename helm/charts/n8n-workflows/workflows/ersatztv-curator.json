@@ -1,0 +1,685 @@
+{
+  "name": "ErsatzTV curator",
+  "nodes": [
+    {
+      "name": "Sonarr/Radarr import",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "arr-import",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "@cred:Sonarr/Radarr webhook",
+          "name": "Sonarr/Radarr webhook"
+        }
+      },
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "arr-import",
+        "authentication": "basicAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000000"
+    },
+    {
+      "name": "Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Sonarr/Radarr webhook -> one item to review, or nothing (connection tests, other events)\nconst b = $input.first().json.body || {};\nif (!['Download', 'ImportComplete'].includes(b.eventType)) return [];\nif (b.movie) return [{ json: { kind: 'movie', type: 'Movie', source: 'Radarr', title: b.movie.title, year: b.movie.year,\n  providerKey: 'Tmdb', providerId: String(b.movie.tmdbId || ''), path: b.movie.folderPath || '' } }];\nif (b.series) return [{ json: { kind: 'series', type: 'Series', source: 'Sonarr', title: b.series.title, year: b.series.year,\n  providerKey: 'Tvdb', providerId: String(b.series.tvdbId || ''), path: b.series.path || '' } }];\nreturn [];\n"
+      },
+      "id": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "name": "Let Jellyfin catch up",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        300
+      ],
+      "webhookId": "let-jellyfin-catch-up",
+      "parameters": {
+        "amount": 2,
+        "unit": "minutes"
+      },
+      "id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "name": "Find in Jellyfin",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://jellyfin.media.svc.cluster.local:8096/Items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "Recursive",
+              "value": "true"
+            },
+            {
+              "name": "IncludeItemTypes",
+              "value": "={{ $('Normalize').first().json.type }}"
+            },
+            {
+              "name": "searchTerm",
+              "value": "={{ $('Normalize').first().json.title }}"
+            },
+            {
+              "name": "Fields",
+              "value": "ProviderIds,Path,Tags,Overview,Genres,OfficialRating,CommunityRating,ProductionYear,Studios"
+            },
+            {
+              "name": "Limit",
+              "value": "25"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@cred:Jellyfin",
+          "name": "Jellyfin"
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000003"
+    },
+    {
+      "name": "Match item",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Pick the Jellyfin item by TMDB/TVDB id (Jellyfin's title can differ), else by folder (same /data paths everywhere)\nconst n = $('Normalize').first().json;\nconst items = $input.first().json.Items || [];\nconst hit = items.find(i => n.providerId && (i.ProviderIds || {})[n.providerKey] === n.providerId)\n  || items.find(i => n.path && (i.Path || '').startsWith(n.path));\n// reviewed before (an upgrade, more episodes of a show): stop. Remove the ai-reviewed tag in Jellyfin to re-review.\nif (hit && (hit.Tags || []).includes('ai-reviewed')) return [];\nreturn [{ json: { found: !!hit, attempt: $runIndex + 1, item: hit || null } }];\n"
+      },
+      "id": "00000000-0000-4000-8000-000000000004"
+    },
+    {
+      "name": "Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "son.found }}",
+              "leftValue": "={{ $json.found }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000005"
+    },
+    {
+      "name": "Try again?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "n.attempt }}",
+              "leftValue": "={{ $json.attempt }}",
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              },
+              "rightValue": 6
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000006"
+    },
+    {
+      "name": "Wait 5 min",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        420
+      ],
+      "webhookId": "wait-5-min",
+      "parameters": {
+        "amount": 5,
+        "unit": "minutes"
+      },
+      "id": "00000000-0000-4000-8000-000000000007"
+    },
+    {
+      "name": "Report not found",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        620
+      ],
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "@cred:Discord #media-noise",
+          "name": "Discord #media-noise"
+        }
+      },
+      "parameters": {
+        "authentication": "webhook",
+        "content": "=🤖 ErsatzTV curator: **{{ $('Normalize').first().json.title }} ({{ $('Normalize').first().json.year }})** isn't in Jellyfin after 30 minutes, not reviewed. Retry it from n8n → Executions.",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000008"
+    },
+    {
+      "name": "Tag vocabulary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://jellyfin.media.svc.cluster.local:8096/Items/Filters",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "Recursive",
+              "value": "true"
+            },
+            {
+              "name": "IncludeItemTypes",
+              "value": "Movie,Series"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@cred:Jellyfin",
+          "name": "Jellyfin"
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000009"
+    },
+    {
+      "name": "Read channel catalog",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        200
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/curator/channels.json",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000010"
+    },
+    {
+      "name": "Parse catalog",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        200
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000011"
+    },
+    {
+      "name": "Build prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Prompt = guidelines + channel catalog (channels.yaml) + existing ai-* tag vocabulary + the item's Jellyfin metadata\nconst n = $('Normalize').first().json;\nconst it = $('Match item').first().json.item;\nconst catalog = $json.data;\nconst vocab = ($('Tag vocabulary').first().json.Tags || [])\n  .filter(t => t.startsWith('ai-') && t !== 'ai-reviewed').map(t => t.slice(3)).sort();\nconst item = {\n  kind: n.kind,\n  title: it.Name,\n  year: it.ProductionYear || n.year || null,\n  rating: it.OfficialRating || null,\n  communityRating: it.CommunityRating || null,\n  genres: it.Genres || [],\n  studios: (it.Studios || []).map(s => s.Name).slice(0, 5),\n  keywords: (it.Tags || []).filter(t => !t.startsWith('ai-') && !t.startsWith('etv-')).slice(0, 30),\n  overview: it.Overview || '',\n};\nconst channels = (catalog.channels || []).map(c => ({ slug: c.slug, name: c.name, kinds: c.kinds, description: c.description, notes: c.notes }));\nconst prompt = [\n  'General guidelines:', catalog.guidelines || '(none)', '',\n  'Channel catalog (JSON):', JSON.stringify(channels, null, 1), '',\n  'Existing free-form tag vocabulary (reuse a tag when it fits): ' + (vocab.join(', ') || '(none yet)'), '',\n  'Item to review (JSON):', JSON.stringify(item, null, 1),\n].join('\\n');\nreturn [{ json: { prompt } }];\n"
+      },
+      "id": "00000000-0000-4000-8000-000000000012"
+    },
+    {
+      "name": "Classify",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        2200,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "type": "SystemMessagePromptTemplate",
+              "message": "You curate live TV channels (ErsatzTV) for a home media server. You get the channel catalog and one movie or TV series with its metadata.\n\n1. Decide which channels the item belongs on. Each channel's notes are hard rules (ratings, exclusions, edge cases) and override your own judgement. Only use slugs from the catalog, and only channels whose \"kinds\" include the item's kind. Choosing no channel is fine and common; never force a fit. For each pick, give a short reason that addresses the notes.\n2. Suggest 3 to 8 free-form tags, whether or not the item fits a channel. They are used later to discover ideas for new themed channels, so describe what a channel programmer would group by: sub-genre, themes, setting, era/decade, mood, audience (e.g. heist, space, sports, road-trip, 80s, feel-good, based-on-true-story, dinosaurs, musical, teen). Lowercase, one or two words, hyphenated. Reuse a tag from the existing vocabulary when it means the same thing. Don't repeat channel names or the item's plain genres.\n3. Write a one or two sentence summary: what the item is and why it does or doesn't fit the channels.\n\nUse what you know about the title as well as the metadata given."
+            }
+          ]
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000013"
+    },
+    {
+      "name": "OpenAI model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        2140,
+        420
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "@cred:OpenAI",
+          "name": "OpenAI"
+        }
+      },
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "gpt-5-mini"
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000014"
+    },
+    {
+      "name": "Result schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        2320,
+        420
+      ],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"channels\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"slug\": {\n            \"type\": \"string\"\n          },\n          \"why\": {\n            \"type\": \"string\"\n          }\n        },\n        \"required\": [\n          \"slug\",\n          \"why\"\n        ]\n      }\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      }\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"channels\",\n    \"tags\",\n    \"summary\"\n  ]\n}"
+      },
+      "id": "00000000-0000-4000-8000-000000000015"
+    },
+    {
+      "name": "Build tags",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2520,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Validate the AI's answer against the catalog and turn it into Jellyfin tags + the Discord message\nconst out = $json.output || {};\nconst n = $('Normalize').first().json;\nconst it = $('Match item').first().json.item;\nconst catalog = $('Parse catalog').first().json.data;\nconst bySlug = Object.fromEntries((catalog.channels || []).map(c => [c.slug, c]));\nconst seen = new Set();\nconst picks = (out.channels || []).filter(c => bySlug[c.slug] && bySlug[c.slug].kinds.includes(n.kind) && !seen.has(c.slug) && seen.add(c.slug));\nconst norm = t => String(t).toLowerCase().replace(/^ai-/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');\nconst free = [...new Set((out.tags || []).map(norm).filter(t => t && t !== 'reviewed'))].slice(0, 8);\nconst add = [...picks.map(c => 'etv-' + c.slug), ...free.map(t => 'ai-' + t), 'ai-reviewed'];\nconst title = `${it.Name} (${it.ProductionYear || n.year || '?'})`;\nconst lines = picks.length\n  ? picks.map(c => `• **${bySlug[c.slug].number} ${bySlug[c.slug].name}**: ${c.why}`)\n  : ['• no channel'];\nconst message = [`🤖 **${title}** (${n.kind})`, ...lines,\n  `Tags: ${free.map(t => '`' + t + '`').join(' ') || 'none'}`, `> ${out.summary || ''}`].join('\\n').slice(0, 1900);\nreturn [{ json: { itemId: it.Id, title, add, message } }];\n"
+      },
+      "id": "00000000-0000-4000-8000-000000000016"
+    },
+    {
+      "name": "Get full item",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2740,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'http://jellyfin.media.svc.cluster.local:8096/Items/' + $json.itemId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@cred:Jellyfin",
+          "name": "Jellyfin"
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000017"
+    },
+    {
+      "name": "Set tags",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2960,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Full item from Jellyfin + our tags (existing tags, e.g. TMDB keywords, are kept). POST /Items/{id} wants the whole item.\nconst item = $input.first().json;\nitem.Tags = [...new Set([...(item.Tags || []), ...$('Build tags').first().json.add])];\nreturn [{ json: item }];\n"
+      },
+      "id": "00000000-0000-4000-8000-000000000018"
+    },
+    {
+      "name": "Save item",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3180,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'http://jellyfin.media.svc.cluster.local:8096/Items/' + $json.Id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "@cred:Jellyfin",
+          "name": "Jellyfin"
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000019"
+    },
+    {
+      "name": "Report",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        3400,
+        200
+      ],
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "@cred:Discord #media-noise",
+          "name": "Discord #media-noise"
+        }
+      },
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $('Build tags').first().json.message }}",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000020"
+    }
+  ],
+  "connections": {
+    "Sonarr/Radarr import": {
+      "main": [
+        [
+          {
+            "node": "Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize": {
+      "main": [
+        [
+          {
+            "node": "Let Jellyfin catch up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Let Jellyfin catch up": {
+      "main": [
+        [
+          {
+            "node": "Find in Jellyfin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find in Jellyfin": {
+      "main": [
+        [
+          {
+            "node": "Match item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match item": {
+      "main": [
+        [
+          {
+            "node": "Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Found?": {
+      "main": [
+        [
+          {
+            "node": "Tag vocabulary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Try again?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Try again?": {
+      "main": [
+        [
+          {
+            "node": "Wait 5 min",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report not found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 5 min": {
+      "main": [
+        [
+          {
+            "node": "Find in Jellyfin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag vocabulary": {
+      "main": [
+        [
+          {
+            "node": "Read channel catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read channel catalog": {
+      "main": [
+        [
+          {
+            "node": "Parse catalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse catalog": {
+      "main": [
+        [
+          {
+            "node": "Build prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build prompt": {
+      "main": [
+        [
+          {
+            "node": "Classify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Classify",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Classify",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify": {
+      "main": [
+        [
+          {
+            "node": "Build tags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build tags": {
+      "main": [
+        [
+          {
+            "node": "Get full item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get full item": {
+      "main": [
+        [
+          {
+            "node": "Set tags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set tags": {
+      "main": [
+        [
+          {
+            "node": "Save item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save item": {
+      "main": [
+        [
+          {
+            "node": "Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

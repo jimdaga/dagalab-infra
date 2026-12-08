@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Idempotently wire Radarr/Sonarr/Bookshelf/Prowlarr over their APIs (via local port-forwards).
-Env: RADARR_KEY, SONARR_KEY, PROWLARR_KEY, BOOKSHELF_KEY, JELLYFIN_KEY (Jellyfin API key "arr"). Ports: radarr 17878, sonarr 18989, prowlarr 19696,
+Env: RADARR_KEY, SONARR_KEY, PROWLARR_KEY, BOOKSHELF_KEY, JELLYFIN_KEY (Jellyfin API key "arr"), N8N_WEBHOOK_PASSWORD (optional). Ports: radarr 17878, sonarr 18989, prowlarr 19696,
 bookshelf 18787, qbittorrent 18080 on localhost."""
 import json, os, sys, urllib.parse, urllib.request, urllib.error
 
@@ -145,6 +145,39 @@ for name, a in APPS.items():
             st, r = call(u, k, 'PUT' if jf.get('id') else 'POST', f'/notification/{jf["id"]}' if jf.get('id') else '/notification', jf)
             print(f'   Jellyfin connection: {"updated" if jf.get("id") else "created"} (HTTP {st}; {", ".join(events)})' if st in (200, 201, 202) else f'   Jellyfin connection FAILED {st}: {r}')
             ok &= st in (200, 201, 202)
+
+    # n8n connection: the "ErsatzTV curator" workflow (helm/charts/n8n-workflows) reviews each new movie/show with AI and
+    # tags it in Jellyfin. In-cluster webhook with basic auth (Vault secret/n8n webhook-password). Radarr: on import;
+    # Sonarr: once per imported release (On Import Complete) where supported, so a season pack isn't one call per episode.
+    # The workflow must be active (scripts/n8n-setup.sh) or the connection test fails with 404.
+    if os.environ.get('N8N_WEBHOOK_PASSWORD'):
+        st, conns = call(u, k, 'GET', '/notification')
+        wh = next((c for c in conns if c['implementation'] == 'Webhook' and c['name'] == 'n8n'), None)
+        if wh is None:
+            st, schema = call(u, k, 'GET', '/notification/schema')
+            wh = next(c for c in schema if c['implementation'] == 'Webhook')
+        event = 'onImportComplete' if wh.get('supportsOnImportComplete') else 'onDownload'
+        wwant = {'url': 'http://n8n.n8n.svc.cluster.local:5678/webhook/arr-import', 'method': 1, 'username': 'arr',
+                 'password': os.environ['N8N_WEBHOOK_PASSWORD']}
+        cur = {f['name']: f.get('value') for f in wh['fields']}
+        others_on = [e for e in wh if e.startswith('on') and e != event and wh[e] is True]
+        # the password comes back masked, so it isn't compared (after rotating it, delete the connection and rerun)
+        if wh.get('id') and all(cur.get(n) == v for n, v in wwant.items() if n != 'password') and wh.get(event) and not others_on:
+            print('   n8n connection: present')
+        else:
+            wh.update({e: False for e in others_on})
+            wh.update(name='n8n', **{event: True})
+            for n, v in wwant.items():
+                setf(wh['fields'], n, v)
+            st, r = call(u, k, 'POST', '/notification/test', wh)
+            if st not in (200, 202):
+                print(f'   n8n connection test FAILED {st} (is the curator workflow active? scripts/n8n-setup.sh): {r}'); ok = False
+            else:
+                st, r = call(u, k, 'PUT' if wh.get('id') else 'POST', f'/notification/{wh["id"]}' if wh.get('id') else '/notification', wh)
+                print(f'   n8n connection: {"updated" if wh.get("id") else "created"} (HTTP {st}; {event})' if st in (200, 201, 202) else f'   n8n connection FAILED {st}: {r}')
+                ok &= st in (200, 201, 202)
+    else:
+        print('   n8n connection: skipped (no n8n-webhook secret in media yet)')
 
     # Quality profiles and custom formats (incl. no-AV1) are owned by Recyclarr (argocd/apps/recyclarr), not this script.
 
