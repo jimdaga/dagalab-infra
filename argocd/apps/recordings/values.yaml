@@ -1,0 +1,67 @@
+# Recordings inbox for the family podcast: the phone's Shortcut uploads each Yoto recording here, straight onto the NAS
+# (DSM share `yoto`, helm/charts/media-storage). LAN only: https://recordings.lab.internal, never on the shared-gateway.
+#   inbox/      originals. Without DUFS_ALLOW_DELETE, dufs refuses to overwrite, move or delete (it only still allows an
+#               explicit append, PATCH), so NEVER set DUFS_ALLOW_DELETE or DUFS_ALLOW_ALL. Remove files over SMB.
+#               An upload cut off below 20 MB is removed by dufs; a larger one stays as a partial file.
+#   processed/  one JSON per recording (title, summary, transcript), written by n8n
+# Accounts (Vault secret/podcast, rendered by helm/charts/secret-stores): `phone` inbox only; `n8n` reads inbox, writes
+# processed. Design: docs/superpowers/specs/2026-12-16-family-podcast-design.md
+controllers:
+  recordings:
+    strategy: Recreate
+    pod:
+      securityContext:   # DSM user media: DSM enforces share permissions by numeric UID/GID
+        runAsUser: 1029
+        runAsGroup: 100
+        runAsNonRoot: true
+    containers:
+      app:
+        image:
+          repository: sigoden/dufs
+          tag: v0.47.0
+        env:
+          DUFS_SERVE_PATH: /data
+          DUFS_PORT: "5000"
+          DUFS_ALLOW_UPLOAD: "true"
+          DUFS_ALLOW_HASH: "true"   # GET <file>?hash = SHA-256, how n8n spots a recording shared twice
+          DUFS_AUTH:
+            valueFrom:
+              secretKeyRef:
+                name: recordings
+                key: DUFS_AUTH
+        probes:
+          liveness: &probe
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /__dufs__/health
+                port: 5000
+              periodSeconds: 30
+              failureThreshold: 5
+          readiness: *probe
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 256Mi
+
+service:
+  app:
+    controller: recordings
+    ports:
+      http:
+        port: 5000
+
+persistence:
+  yoto:
+    type: persistentVolumeClaim
+    existingClaim: yoto
+    globalMounts:
+      - path: /data

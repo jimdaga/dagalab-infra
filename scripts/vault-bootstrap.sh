@@ -86,3 +86,10 @@ if ! exists n8n; then
   v kv put secret/n8n encryption-key="$(openssl rand -hex 32)" webhook-password="$(openssl rand -hex 24)" >/dev/null
   echo "generated secret/n8n encryption-key + webhook-password" >&2
 fi
+
+# Family podcast: accounts of the upload inbox (argocd/apps/recordings). phone-password goes into the iPhone Shortcut.
+# Hex only: the passwords are embedded in dufs' account rules. Never overwritten once present.
+if ! exists podcast; then
+  v kv put secret/podcast phone-password="$(openssl rand -hex 24)" n8n-password="$(openssl rand -hex 24)" >/dev/null
+  echo "generated secret/podcast phone-password + n8n-password" >&2
+fi

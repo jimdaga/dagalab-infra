@@ -40,3 +40,10 @@ podcasts:
   volumeName: podcasts
   claimName: podcasts
   size: 500Gi                   # nominal
+
+# yoto: the family podcast's original recordings + transcripts (argocd/apps/recordings). Irreplaceable: in Hyper Backup.
+yoto:
+  path: /volume2/yoto           # NFS rule: 192.168.3.11-13 only, RW, root squashed to guest; writable by DSM user media (1029:100)
+  volumeName: yoto
+  claimName: yoto
+  size: 100Gi                   # nominal

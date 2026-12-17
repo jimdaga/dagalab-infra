@@ -187,6 +187,13 @@ configMaps:
                   type: audiobookshelf
                   url: http://audiobookshelf.media.svc.cluster.local
                   key: "{{ "{{HOMEPAGE_VAR_AUDIOBOOKSHELF_KEY}}" }}"
+            - Recordings:
+                href: https://recordings.lab.internal/inbox/
+                icon: mdi-microphone
+                description: Family podcast originals (upload inbox)
+                namespace: media
+                app: recordings
+                siteMonitor: http://recordings.media.svc.cluster.local:5000/__dufs__/health
             - Wizarr:
                 href: https://wizarr.lab.internal
                 icon: wizarr.png
