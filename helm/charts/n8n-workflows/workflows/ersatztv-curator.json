@@ -409,7 +409,7 @@
         "model": {
           "__rl": true,
           "mode": "id",
-          "value": "gpt-5-mini"
+          "value": "gpt-5.4-mini"
         },
         "options": {}
       },
@@ -883,6 +883,6 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1", "errorWorkflow": "@wf:n8n failure alert"
   }
 }

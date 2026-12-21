@@ -1,0 +1,53 @@
+{
+  "name": "n8n failure alert",
+  "nodes": [
+    {
+      "name": "Workflow failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {},
+      "id": "00000000-0000-4000-8001-000000000001"
+    },
+    {
+      "name": "Post to #alerts",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "@cred:Discord #alerts",
+          "name": "Discord #alerts"
+        }
+      },
+      "parameters": {
+        "authentication": "webhook",
+        "content": "=⚠️ n8n: workflow **{{ $json.workflow?.name }}** failed {{ $json.execution ? 'at node **' + ($json.execution.lastNodeExecuted || '?') + '**' : 'in its trigger' }}: {{ ((($json.execution?.error || $json.trigger?.error) || {}).description || (($json.execution?.error || $json.trigger?.error) || {}).message || 'no error message').slice(0, 400) }}{{ $json.execution?.id ? '\\nExecution ' + $json.execution.id + ($json.execution.url ? ': ' + $json.execution.url : '') : '' }}",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8001-000000000002"
+    }
+  ],
+  "connections": {
+    "Workflow failed": {
+      "main": [
+        [
+          {
+            "node": "Post to #alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
