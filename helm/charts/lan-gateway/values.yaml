@@ -44,4 +44,4 @@ routes:
   - { host: grafana,  namespace: monitoring,      service: kube-prometheus-stack-grafana, port: 80 }
   - { host: uptime,   namespace: uptime-kuma,     service: uptime-kuma,                   port: 3001, monitor: false }
   - { host: longhorn, namespace: longhorn-system, service: longhorn-frontend,             port: 80 }
-  - { host: vault,    namespace: vault,           service: vault-ui,                      port: 8200 }
+  - { host: vault,    namespace: vault,           service: vault-ui,                      port: 8200, monitorPath: "/v1/sys/health?standbyok=true" }   # 200 active or standby, 503 sealed; /ui/ is 1 MB and Vault 2.2 aborts it uncompressed

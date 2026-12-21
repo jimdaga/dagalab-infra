@@ -26,12 +26,12 @@ def jf(path):
 
 
 def reviewed():
-    r = jf('/Items?Recursive=true&IncludeItemTypes=Movie,Series&Tags=ai-reviewed&Fields=Tags')
+    r = jf('/Items?Recursive=true&CollapseBoxSetItems=false&IncludeItemTypes=Movie,Series&Tags=ai-reviewed&Fields=Tags')
     return r['Items']
 
 
 done = {i['Id'] for i in reviewed()}
-items = jf('/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds,Path,ProductionYear&SortBy=SortName')['Items']
+items = jf('/Items?Recursive=true&CollapseBoxSetItems=false&IncludeItemTypes=Movie,Series&Fields=ProviderIds,Path,ProductionYear&SortBy=SortName')['Items']
 todo = [i for i in items if (i.get('Path') or '').startswith(ROOTS.get(i['Type'], '//none')) and (args.rereview or i['Id'] not in done)]
 if args.limit:
     todo = todo[:args.limit]
@@ -80,7 +80,7 @@ for _ in range(0 if args.rereview else 30):
     if cur >= len(done) + len(todo) or still >= 3:
         break
 
-tagged = jf('/Items?Recursive=true&IncludeItemTypes=Movie,Series&Tags=ai-reviewed&Fields=Tags')['Items']
+tagged = jf('/Items?Recursive=true&CollapseBoxSetItems=false&IncludeItemTypes=Movie,Series&Tags=ai-reviewed&Fields=Tags')['Items']
 new = [i for i in tagged if i['Id'] not in done]
 print(f'\nreviewed now: {len(tagged)}' + ('' if args.rereview else
       f' ({len(new)} in this run; {len(todo) - len(new)} sent but not tagged, see n8n Executions)'))

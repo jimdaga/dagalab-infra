@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Idempotent n8n setup (port-forward on 127.0.0.1:15678). Called by n8n-setup.sh.
-Env: N8N_EMAIL, N8N_PASSWORD, N8N_API_KEY (may be empty), WEBHOOK_PASSWORD, JELLYFIN_KEY, DISCORD_HOOK, OPENAI_KEY, WORKFLOWS_DIR.
+Env: N8N_EMAIL, N8N_PASSWORD, N8N_API_KEY (may be empty), WEBHOOK_PASSWORD, JELLYFIN_KEY, DISCORD_HOOK, DISCORD_ALERTS_HOOK, OPENAI_KEY,
+WORKFLOWS_DIR.
 Owner, login, API key and credentials go through the editor's REST API (/rest, session cookie); workflows through the
 public API (/api/v1, X-N8N-API-KEY). Prints a newly created API key only as NEW_API_KEY=... on stdout."""
 import glob, json, os, re, sys, urllib.error, urllib.parse, urllib.request
@@ -19,6 +20,7 @@ CREDENTIALS = {
     'Sonarr/Radarr webhook': ('httpBasicAuth', {'user': 'arr', 'password': E['WEBHOOK_PASSWORD']}),
     'OpenAI': ('openAiApi', {'apiKey': E['OPENAI_KEY'], 'url': 'https://api.openai.com/v1'}),
     'Discord #media-noise': ('discordWebhookApi', {'webhookUri': E['DISCORD_HOOK']}),
+    'Discord #alerts': ('discordWebhookApi', {'webhookUri': E['DISCORD_ALERTS_HOOK']}),
 }
 
 
@@ -126,9 +128,19 @@ for name, (ctype, cdata) in CREDENTIALS.items():
 # 5) workflows from git, matched by name: create or overwrite, then activate
 ALLOWED_SETTINGS = {'executionOrder', 'timezone', 'saveDataErrorExecution', 'saveDataSuccessExecution', 'saveManualExecutions',
                     'saveExecutionProgress', 'executionTimeout', 'errorWorkflow', 'callerPolicy'}
+# A workflow can name another one as {"settings": {"errorWorkflow": "@wf:<name>"}}: those are pushed after the rest,
+# once the named workflow has an id and is published (n8n refuses an error workflow with no published version).
+refs = lambda wf: str(wf.get('settings', {}).get('errorWorkflow', '')).startswith('@wf:')
+wfs = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(E['WORKFLOWS_DIR'], '*.json')))]
+wfs.sort(key=refs)
+wf_ids = {}
 ok = True
-for path in sorted(glob.glob(os.path.join(E['WORKFLOWS_DIR'], '*.json'))):
-    wf = json.load(open(path))
+for wf in wfs:
+    ew = wf.get('settings', {}).get('errorWorkflow', '')
+    if refs(wf):
+        if ew[len('@wf:'):] not in wf_ids:
+            log(f'workflow {wf["name"]}: errorWorkflow {ew} not found in {E["WORKFLOWS_DIR"]}'); ok = False; continue
+        wf['settings']['errorWorkflow'] = wf_ids[ew[len('@wf:'):]]
     for node in wf['nodes']:
         for ref in (node.get('credentials') or {}).values():
             if str(ref.get('id', '')).startswith('@cred:'):
@@ -149,5 +161,7 @@ for path in sorted(glob.glob(os.path.join(E['WORKFLOWS_DIR'], '*.json'))):
     st, r, _ = call('POST', f'/api/v1/workflows/{wid}/activate', api=True)
     log(f'workflow {wf["name"]}: {verb}, ' + ('active' if st == 200 else f'activate FAILED {st} {scrub(str(r))}'))
     ok &= st == 200
+    if st == 200:   # only a published workflow can be another one's errorWorkflow
+        wf_ids[wf['name']] = wid
 
 sys.exit(0 if ok else 1)
