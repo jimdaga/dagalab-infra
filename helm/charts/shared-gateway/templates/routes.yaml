@@ -18,16 +18,16 @@ spec:
 {{- end }}
 {{- with $r.lanOnlyPathRegex }}
 ---
-# LAN-only paths (lanOnlyPathRegex): their own route, so the IP allowlist below covers only them. The policy syncs first,
-# so the paths are never briefly open. Client IP = the TCP peer (externalTrafficPolicy: Local, no ClientTrafficPolicy
-# trusting X-Forwarded-For), so a forged header can't pass.
+# LAN-only paths (lanOnlyPathRegex): their own route, so the IP allowlist below covers only them. Policy and route sync in
+# the same wave (Argo only calls the policy healthy once its route exists, so an earlier wave deadlocks); for the few
+# seconds between them the paths could be open, so the app behind must already be initialised, or not running yet, when
+# a route is first added. Client IP = the TCP peer (externalTrafficPolicy: Local, no ClientTrafficPolicy trusting
+# X-Forwarded-For), so a forged header can't pass.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: SecurityPolicy
 metadata:
   name: {{ $name }}-lan-only
   namespace: {{ $r.namespace }}
-  annotations:
-    argocd.argoproj.io/sync-wave: "-1"
 spec:
   targetRefs:
     - group: gateway.networking.k8s.io
