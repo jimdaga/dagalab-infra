@@ -24,7 +24,7 @@ controllers:
         image: &image
           repository: castopod/castopod
           tag: 1.15.8
-        command: ["sh", "-c", "cp -an /app/public/media/. /seed/"]
+        command: ["sh", "-c", "cp -Rn /app/public/media/. /seed/"]   # not -a: the volume root is root-owned
     containers:
       app:
         image: *image
