@@ -94,7 +94,8 @@
 
 **Interfaces:**
 - Consumes: the Task 1, 2 and 3 endpoints.
-- Produces: `processed/<sha256>.json` = `{file, sha256, episodeId, title, summary, transcript, publishedAt}`. Castopod slug = `ep-` + first 12 characters of the SHA-256.
+- Produces: `processed/<file>.json` = `{file, sha256, episodeId, slug, duplicate, ai, title, summary, transcript, recordedAt, uploadedAt, processedAt}`. Castopod slug = `ep-` + first 12 characters of the SHA-256, so the same audio under a second name gets Castopod's 409 and no new episode.
+- As built: markers are keyed by file name (each file is hashed once, not every run). `processed/<file>.claim-<UTC hour>.json` is the lock (dufs never overwrites, so only one run can write it; a crashed run is retried the next hour, which also limits failure alerts to one an hour). Unfixable failures (Whisper can't decode it, Castopod 4xx) write `processed/<file>.failed.json` and post once to #alerts; scheduled runs skip them, the manual trigger retries them. The 24 h age rule is dropped. Recording date comes from the m4a `mvhd` creation time (else upload time) and goes in the description; episodes publish "now". Announcements go to Discord #media-noise until a #podcast webhook exists.
 
 - [ ] **Step 1: Extend the setup scripts** with credentials for recordings, Castopod and Discord #podcast, and add the new secrets to `scrub()`. If a value is missing, skip only this workflow, with a message; the ErsatzTV curator must keep working.
 - [ ] **Step 2: Write the workflow:** every 10 min (plus a manual trigger) -> list `inbox` -> hash files older than 10 min (so a slow or resumed upload is never read half-written) -> drop those with a marker -> oldest first, one at a time: Whisper (30 min timeout) -> OpenAI -> create -> publish -> marker -> Discord. On 409, find the episode by slug, publish it if needed, then write the marker.

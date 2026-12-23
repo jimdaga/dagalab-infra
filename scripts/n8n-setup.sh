@@ -7,6 +7,9 @@
 #   OpenAI               secret/openai api-key             (put it there yourself: vault kv put secret/openai api-key=...)
 #   Discord #media-noise secret/discord webhook-media-noise
 #   Discord #alerts      secret/discord webhook-alerts     (failed workflow runs, via the n8n failure alert workflow)
+#   Recordings inbox     secret/podcast n8n-password       (family podcast; scripts/vault-bootstrap.sh generates it)
+#   Castopod REST API    secret/castopod api-password      (family podcast; same)
+#   Without the two family podcast secrets, that workflow and its credentials are skipped.
 #   VAULT_TOKEN=<root or admin token> ./scripts/n8n-setup.sh
 # Idempotent. Workflows in git win: edits made in the n8n UI are overwritten on the next run (export them to git first).
 set -euo pipefail
@@ -27,6 +30,8 @@ export JELLYFIN_KEY=$(v kv get -field=n8n-key secret/jellyfin)
 export DISCORD_HOOK=$(v kv get -field=webhook-media-noise secret/discord)
 export DISCORD_ALERTS_HOOK=$(v kv get -field=webhook-alerts secret/discord)
 export OPENAI_KEY=$(v kv get -field=api-key secret/openai 2>/dev/null || true)
+export RECORDINGS_PASSWORD=$(v kv get -field=n8n-password secret/podcast 2>/dev/null || true)
+export CASTOPOD_API_PASSWORD=$(v kv get -field=api-password secret/castopod 2>/dev/null || true)
 [[ -n "$OPENAI_KEY" ]] || { echo "secret/openai api-key missing: vault kv put secret/openai api-key=<key>" >&2; exit 1; }
 export WORKFLOWS_DIR="$(cd "$(dirname "$0")/.." && pwd)/helm/charts/n8n-workflows/workflows"
 
