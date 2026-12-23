@@ -19,6 +19,8 @@ controllers:
           XDG_CACHE_HOME: /models
           MODEL_IDLE_TIMEOUT: "600"
           MAX_PENDING_REQUESTS: "2"
+          # All 8 cores peaked past 4Gi on a 2-minute clip (OOMKilled); 4 threads keeps memory down and leaves CPU free.
+          ASR_CPU_THREADS: "4"
         probes:
           liveness: &probe
             enabled: true
@@ -43,9 +45,9 @@ controllers:
         resources:
           requests:
             cpu: 100m
-            memory: 512Mi
+            memory: 2Gi       # model loaded ~1.7Gi
           limits:
-            memory: 4Gi
+            memory: 8Gi       # 4Gi was OOMKilled mid-transcription
 
 service:
   app:
