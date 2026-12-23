@@ -231,7 +231,6 @@
         "options": {},
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBasicAuth",
-        "alwaysOutputData": true,
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -248,7 +247,8 @@
           "id": "@cred:Castopod API",
           "name": "Castopod API"
         }
-      }
+      },
+      "alwaysOutputData": true
     },
     {
       "name": "Recording date",
@@ -356,7 +356,6 @@
         "options": {},
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBasicAuth",
-        "alwaysOutputData": true,
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -373,7 +372,8 @@
           "id": "@cred:Castopod API",
           "name": "Castopod API"
         }
-      }
+      },
+      "alwaysOutputData": true
     },
     {
       "name": "Build prompt",
