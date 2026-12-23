@@ -93,3 +93,10 @@ if ! exists podcast; then
   v kv put secret/podcast phone-password="$(openssl rand -hex 24)" n8n-password="$(openssl rand -hex 24)" >/dev/null
   echo "generated secret/podcast phone-password + n8n-password" >&2
 fi
+
+# Family podcast website (argocd/apps/castopod). Hex only (they end up in Castopod's quoted .env). Never overwritten.
+if ! exists castopod; then
+  v kv put secret/castopod db-password="$(openssl rand -hex 24)" db-root-password="$(openssl rand -hex 24)" \
+    analytics-salt="$(openssl rand -hex 32)" api-password="$(openssl rand -hex 24)" >/dev/null
+  echo "generated secret/castopod db-password + db-root-password + analytics-salt + api-password" >&2
+fi
