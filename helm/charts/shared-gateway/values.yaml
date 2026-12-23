@@ -1,5 +1,5 @@
 # PUBLIC gateway: the UCG forwards WAN 443 here. Only routes listed below are internet-facing (Jellyfin, Seerr, Audiobookshelf,
-# Wizarr invites);
+# Wizarr invites, the family podcast);
 # platform UIs stay on lan-gateway (*.lab.internal), never here.
 domain: dagaflix.com
 
@@ -27,8 +27,14 @@ certificate:
 # (wizarr.lab.internal), so both 404 here; admin pages then redirect to that 404. / redirects to the login, hence /join
 # for the monitor.
 # denyPathRegex (optional): RE2 regex of paths answered 404 by Envoy instead of the backend.
+# lanOnlyPathRegex (optional): RE2 regex of paths served only to clients in lanCIDRs (403 for anyone else). Home devices
+# reach the public name through the UCG (hairpin), so they arrive from a LAN address.
+# Castopod (podcast) is the family podcast website: anyone with the address can listen (no lock yet; design doc Task 5).
+# Its install, admin and login pages are LAN-only, and the REST API (n8n uses the in-cluster service) is never public.
 # requestTimeout (optional): whole-response limit, Envoy's default is 15s. "0s" = none, for direct-play video: one ranged
 # GET carries the whole file and a cut-off one stops playback once the client's buffer runs dry (stream idle timeout still applies).
+lanCIDRs: [192.168.0.0/16]
+
 routes:
   - { name: jellyfin,       host: popcorn,  namespace: media, service: jellyfin,       port: 8096, requestTimeout: 0s }
   - { name: seerr,          host: requests, namespace: media, service: seerr,          port: 5055 }
@@ -36,6 +42,8 @@ routes:
       denyPathRegex: '(?i)^(/+audiobookshelf)?/+init/*$' }
   - { name: wizarr,         host: join,     namespace: media, service: wizarr,         port: 5690, monitorPath: /join,
       denyPathRegex: '(?i)^/+(setup|login|complete-2fa|webauthn)([/?].*)?$' }
+  - { name: castopod,       host: podcast,  namespace: castopod, service: castopod,    port: 8080, monitorPath: /health,
+      requestTimeout: 0s, denyPathRegex: '(?i)^/+api([/?].*)?$', lanOnlyPathRegex: '(?i)^/+cp-(install|admin|auth)([/?].*)?$' }
 
 # Every other hostname (bare domain, any made-up subdomain, the raw IP) gets this page straight from
 # Envoy, so scanners see nothing that identifies the server. The body is an Envoy format string: never

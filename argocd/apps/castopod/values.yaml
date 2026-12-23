@@ -1,5 +1,6 @@
 # Castopod: the family podcast's website (play episodes in the browser, no app or account needed).
-# LAN only for now: https://podcast.lab.internal, admin at /cp-admin (finish /cp-install once after a fresh install).
+# Public at https://podcast.dagaflix.com (shared-gateway); /cp-install, /cp-admin and /cp-auth answer only home-network
+# addresses, /api is never public. Finish /cp-install once after a fresh install, from home.
 # Episodes are created and published by n8n through the REST API (user `n8n`, Vault secret/castopod api-password);
 # originals stay on the NAS share `yoto` (argocd/apps/recordings), so the media volume here can be rebuilt from them.
 # Never put the podcast title, the child's name or episode text in this repo (it is public).
@@ -28,7 +29,7 @@ controllers:
       app:
         image: *image
         env:
-          CP_BASEURL: https://podcast.lab.internal
+          CP_BASEURL: https://podcast.dagaflix.com
           CP_DATABASE_HOSTNAME: castopod-mariadb
           CP_DATABASE_NAME: castopod
           CP_DATABASE_USERNAME: castopod

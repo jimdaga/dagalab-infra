@@ -195,7 +195,7 @@ configMaps:
                 app: recordings
                 siteMonitor: http://recordings.media.svc.cluster.local:5000/__dufs__/health
             - Podcast:
-                href: https://podcast.lab.internal
+                href: https://podcast.dagaflix.com
                 icon: castopod.png
                 description: Family podcast website (admin at /cp-admin)
                 namespace: castopod
