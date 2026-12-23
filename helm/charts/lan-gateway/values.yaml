@@ -32,6 +32,8 @@ routes:
   - { host: books,    namespace: media,           service: audiobookshelf,                port: 80 }
   # family podcast uploads from the phone (write-once); accounts in Vault secret/podcast. LAN only, never public
   - { host: recordings, namespace: media,         service: recordings,                    port: 5000, monitorPath: /__dufs__/health, requestTimeout: 300s }
+  # family podcast website (Castopod), LAN only during the trial; audio uploads from n8n need the long timeout
+  - { host: podcast,  namespace: castopod,        service: castopod,                      port: 8080, monitorPath: /health, requestTimeout: 300s }
   - { host: wizarr,   namespace: media,           service: wizarr,                        port: 5690 }
   - { host: torrent,  namespace: media,           service: qbittorrent,                   port: 8080 }
   - { host: sonarr,   namespace: media,           service: sonarr,                        port: 8989 }

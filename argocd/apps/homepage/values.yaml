@@ -194,6 +194,13 @@ configMaps:
                 namespace: media
                 app: recordings
                 siteMonitor: http://recordings.media.svc.cluster.local:5000/__dufs__/health
+            - Podcast:
+                href: https://podcast.lab.internal
+                icon: castopod.png
+                description: Family podcast website (admin at /cp-admin)
+                namespace: castopod
+                app: castopod
+                siteMonitor: http://castopod.castopod.svc.cluster.local:8080/health
             - Wizarr:
                 href: https://wizarr.lab.internal
                 icon: wizarr.png

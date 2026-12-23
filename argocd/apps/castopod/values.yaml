@@ -1,0 +1,146 @@
+# Castopod: the family podcast's website (play episodes in the browser, no app or account needed).
+# LAN only for now: https://podcast.lab.internal, admin at /cp-admin (finish /cp-install once after a fresh install).
+# Episodes are created and published by n8n through the REST API (user `n8n`, Vault secret/castopod api-password);
+# originals stay on the NAS share `yoto` (argocd/apps/recordings), so the media volume here can be rebuilt from them.
+# Never put the podcast title, the child's name or episode text in this repo (it is public).
+# Design: docs/superpowers/specs/2026-12-16-family-podcast-design.md
+defaultPodOptions:
+  securityContext:
+    fsGroupChangePolicy: OnRootMismatch
+
+controllers:
+  castopod:
+    strategy: Recreate
+    pod:
+      securityContext:
+        # the image runs as www-data (33)
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+    initContainers:
+      # an empty volume hides the image's media skeleton (podcasts/, persons/, site/): copy it in, never overwrite
+      seed-media:
+        image: &image
+          repository: castopod/castopod
+          tag: 1.15.8
+        command: ["sh", "-c", "cp -an /app/public/media/. /seed/"]
+    containers:
+      app:
+        image: *image
+        env:
+          CP_BASEURL: https://podcast.lab.internal
+          CP_DATABASE_HOSTNAME: castopod-mariadb
+          CP_DATABASE_NAME: castopod
+          CP_DATABASE_USERNAME: castopod
+          CP_DATABASE_PASSWORD:
+            valueFrom:
+              secretKeyRef: { name: castopod, key: db-password }
+          CP_ANALYTICS_SALT:
+            valueFrom:
+              secretKeyRef: { name: castopod, key: analytics-salt }
+          # REST API (off upstream by default), read by CodeIgniter from the environment; the image rewrites .env
+          # on every start, so these can't live there
+          restapi_enabled: "true"
+          restapi_basicAuth: "true"
+          restapi_basicAuthUsername: n8n
+          restapi_basicAuthPassword:
+            valueFrom:
+              secretKeyRef: { name: castopod, key: api-password }
+        probes:
+          liveness: &probe
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /health
+                port: 8080
+              periodSeconds: 30
+              failureThreshold: 5
+          readiness: *probe
+          startup:   # DB migrations run at every start
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /health
+                port: 8080
+              periodSeconds: 10
+              failureThreshold: 60
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+
+  mariadb:
+    strategy: Recreate
+    pod:
+      securityContext:
+        fsGroup: 999   # mysql
+    containers:
+      app:
+        image:
+          repository: mariadb
+          tag: 11.8.10
+        env:
+          MARIADB_DATABASE: castopod
+          MARIADB_USER: castopod
+          MARIADB_PASSWORD:
+            valueFrom:
+              secretKeyRef: { name: castopod, key: db-password }
+          MARIADB_ROOT_PASSWORD:
+            valueFrom:
+              secretKeyRef: { name: castopod, key: db-root-password }
+        probes:
+          liveness: &dbprobe
+            enabled: true
+            custom: true
+            spec:
+              tcpSocket:
+                port: 3306
+              periodSeconds: 30
+              failureThreshold: 5
+          readiness: *dbprobe
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+
+service:
+  app:
+    controller: castopod
+    forceRename: castopod
+    ports:
+      http:
+        port: 8080
+  mariadb:
+    controller: mariadb
+    forceRename: castopod-mariadb
+    ports:
+      mysql:
+        port: 3306
+
+persistence:
+  # uploaded audio, artwork and generated files (Longhorn)
+  media:
+    type: persistentVolumeClaim
+    accessMode: ReadWriteOnce
+    size: 20Gi
+    advancedMounts:
+      castopod:
+        seed-media:
+          - path: /seed
+        app:
+          - path: /app/public/media
+  # episodes, titles, summaries, settings (Longhorn, never NFS)
+  db:
+    type: persistentVolumeClaim
+    accessMode: ReadWriteOnce
+    size: 2Gi
+    advancedMounts:
+      mariadb:
+        app:
+          - path: /var/lib/mysql
