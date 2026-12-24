@@ -292,7 +292,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "const r = $input.first().json;\nconst lines = r.statusCode === 200 ? String(r.body || '').split('\\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')) : [];\nconst names = lines.map(l => l.split(/[:(]/)[0].trim()).filter(Boolean);\nreturn [{ json: { people: lines.join('\\n'), names } }];\n"
+        "jsCode": "const r = $input.first().json;\n// full response as text: n8n puts the text in data (body in other formats); no names.txt (404) = no list\nconst lines = r.statusCode === 200 ? String(r.data ?? r.body ?? '').split('\\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')) : [];\nconst names = lines.map(l => l.split(/[:(]/)[0].trim()).filter(Boolean);\nreturn [{ json: { people: lines.join('\\n'), names } }];\n"
       },
       "id": "00000000-0000-4000-8002-000000000012"
     },
