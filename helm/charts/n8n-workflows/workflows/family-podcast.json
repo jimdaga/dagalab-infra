@@ -2,7 +2,7 @@
   "name": "family podcast",
   "nodes": [
     {
-      "name": "Every 10 minutes",
+      "name": "Every minute",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -14,7 +14,7 @@
           "interval": [
             {
               "field": "minutes",
-              "minutesInterval": 10
+              "minutesInterval": 1
             }
           ]
         }
@@ -53,7 +53,8 @@
           "id": "@cred:Recordings (n8n)",
           "name": "Recordings (n8n)"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "name": "List processed",
@@ -76,7 +77,8 @@
           "id": "@cred:Recordings (n8n)",
           "name": "Recordings (n8n)"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "name": "Pick next",
@@ -87,7 +89,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "// One recording per run: the oldest settled one in inbox/ without a marker in processed/.\n// processed/<file>.json        done (title, summary, transcript, episode id)\n// processed/<file>.failed.json gave up (bad audio, Castopod refused it): scheduled runs skip it, \"Run now\" retries it once nothing new is waiting\n// processed/<file>.claim-<hour>.json  a run is working on it. dufs never overwrites, so writing the claim is the lock: two\n//   overlapping runs can't both take a file, and a run that died is retried by a scheduled run the next hour.\n// processed/<file>.claim-manual<ms>.json  \"Run now\" is working on it: scheduled runs leave the file alone for an hour\nconst manual = $('Run now').isExecuted;\nconst hour = new Date().toISOString().slice(0, 13).replace(/[-T]/g, '');\nconst files = ($('List inbox').first().json.paths || []).filter(p => p.path_type === 'File');\nconst done = new Set(), failed = new Set(), claimed = new Set();\nfor (const p of ($('List processed').first().json.paths || [])) {\n  if (p.path_type !== 'File') continue;\n  let m;\n  if ((m = p.name.match(/^(.*)\\.failed\\.json$/))) failed.add(m[1]);\n  else if ((m = p.name.match(/^(.*)\\.claim-(\\w+)\\.json$/))) { if (m[2] === hour || (/^manual\\d+$/.test(m[2]) && Date.now() - Number(m[2].slice(6)) < 3600000)) claimed.add(m[1]); }\n  else if ((m = p.name.match(/^(.*)\\.json$/))) done.add(m[1]);\n}\n// a slow or resumed upload is never read half-written; Run now only waits a minute (you just uploaded and are watching)\nconst settled = Date.now() - (manual ? 1 : 10) * 60 * 1000;\nconst next = files\n  .filter(f => /\\.(m4a|mp3)$/i.test(f.name) && f.mtime < settled && !done.has(f.name)\n    && (manual || (!failed.has(f.name) && !claimed.has(f.name))))\n  // new recordings before ones that failed before (Run now retries those only when nothing new is waiting)\n  .sort((a, b) => (failed.has(a.name) - failed.has(b.name)) || a.mtime - b.mtime)[0];\nif (!next) return [];\nconst enc = encodeURIComponent(next.name);\nreturn [{ json: { file: next.name, enc, uploadedAt: new Date(next.mtime).toISOString(),\n  claim: `${enc}.claim-${manual ? 'manual' + Date.now() : hour}.json` } }];\n"
+        "jsCode": "// One recording per run: the oldest settled one in inbox/ without a marker in processed/.\n// processed/<file>.json        done (title, summary, transcript, episode id)\n// processed/<file>.failed.json gave up (bad audio, Castopod refused it): scheduled runs skip it, \"Run now\" retries it once nothing new is waiting\n// processed/<file>.claim-<hour>.json  a run is working on it. dufs never overwrites, so writing the claim is the lock: two\n//   overlapping runs can't both take a file, and a run that died is retried by a scheduled run an hour or two later.\n// processed/<file>.claim-manual<ms>.json  \"Run now\" is working on it: scheduled runs leave the file alone for an hour\nconst manual = $('Run now').isExecuted;\nconst hourOf = t => new Date(t).toISOString().slice(0, 13).replace(/[-T]/g, '');\nconst hour = hourOf(Date.now()), lastHour = hourOf(Date.now() - 3600000);\n// either listing failed (server down): do nothing. Never guess, or an empty processed/ list would redo everything\nif (!Array.isArray($('List inbox').first().json.paths) || !Array.isArray($('List processed').first().json.paths)) return [];\nconst files = ($('List inbox').first().json.paths || []).filter(p => p.path_type === 'File');\nconst done = new Set(), failed = new Set(), claimed = new Set();\nfor (const p of ($('List processed').first().json.paths || [])) {\n  if (p.path_type !== 'File') continue;\n  let m;\n  if ((m = p.name.match(/^(.*)\\.failed\\.json$/))) failed.add(m[1]);\n  else if ((m = p.name.match(/^(.*)\\.claim-(\\w+)\\.json$/))) { if (m[2] === hour || m[2] === lastHour || (/^manual\\d+$/.test(m[2]) && Date.now() - Number(m[2].slice(6)) < 3600000)) claimed.add(m[1]); }\n  else if ((m = p.name.match(/^(.*)\\.json$/))) done.add(m[1]);\n}\n// a minute's quiet first; 'Check file' then makes sure the upload is complete (m4a) or 10 minutes old (mp3)\nconst settled = Date.now() - 60 * 1000;\nconst next = files\n  .filter(f => /\\.(m4a|mp3)$/i.test(f.name) && f.mtime < settled && !done.has(f.name)\n    && (manual || (!failed.has(f.name) && !claimed.has(f.name))))\n  // new recordings before ones that failed before (Run now retries those only when nothing new is waiting)\n  .sort((a, b) => (failed.has(a.name) - failed.has(b.name)) || a.mtime - b.mtime)[0];\nif (!next) return [];\nconst enc = encodeURIComponent(next.name);\nreturn [{ json: { file: next.name, enc, uploadedAt: new Date(next.mtime).toISOString(),\n  claim: `${enc}.claim-${manual ? 'manual' + Date.now() : hour}.json` } }];\n"
       },
       "id": "00000000-0000-4000-8002-000000000005"
     },
@@ -295,7 +297,7 @@
       "id": "00000000-0000-4000-8002-000000000012"
     },
     {
-      "name": "Recording date",
+      "name": "Check file",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -303,16 +305,93 @@
         300
       ],
       "parameters": {
-        "jsCode": "// When it was recorded: the m4a header's creation time (mvhd), else when it was uploaded.\nconst pick = $('Pick next').first().json;\nconst sha = String($('Hash').first().json.data || '').trim();\nif (!/^[0-9a-f]{64}$/.test(sha)) throw new Error('dufs returned no SHA-256 for ' + pick.file);\nlet recordedAt = pick.uploadedAt;\nconst buf = await this.helpers.getBinaryDataBuffer(0, 'audio');\nconst i = buf.indexOf('mvhd');\nif (i > 0 && i + 16 < buf.length) {\n  const secs = buf[i + 4] === 1 ? Number(buf.readBigUInt64BE(i + 8)) : buf.readUInt32BE(i + 8);\n  const t = (secs - 2082844800) * 1000;   // seconds since 1904\n  if (t > Date.UTC(2015, 0, 1) && t < Date.now() + 86400000) recordedAt = new Date(t).toISOString();\n}\nconst item = $input.first();\nitem.binary.audio.fileName = pick.file;   // Castopod checks the extension\nreturn [{ json: { ...pick, sha, recordedAt }, binary: item.binary }];\n"
+        "jsCode": "// Is the upload complete? An m4a is a chain of boxes (ftyp, moov, mdat, ...) that must add up to the file size and\n// include moov (written when the app finishes saving) and mdat (the sound). Incomplete: wait for the next check, and\n// after 10 minutes call it broken (most likely copied off the phone before the app had finished saving it).\nconst pick = $('Pick next').first().json;\nconst buf = await this.helpers.getBinaryDataBuffer(0, 'audio');\nconst age = Date.now() - Date.parse(pick.uploadedAt);\nlet complete = false, moov = null;\nif (/\\.mp3$/i.test(pick.file)) complete = age > 10 * 60 * 1000;   // no structure to check: wait it out\nelse {\n  const seen = new Set(); let i = 0, ok = true;\n  while (i + 8 <= buf.length) {\n    let size = buf.readUInt32BE(i); const type = buf.toString('latin1', i + 4, i + 8);\n    if (size === 1) size = i + 16 <= buf.length ? Number(buf.readBigUInt64BE(i + 8)) : 0;\n    else if (size === 0) size = buf.length - i;\n    if (size < 8 || i + size > buf.length) { ok = false; break; }\n    seen.add(type); if (type === 'moov') moov = [i, i + size];\n    i += size;\n  }\n  complete = ok && i === buf.length && seen.has('moov') && seen.has('mdat');\n}\nconst state = complete ? 'ready' : age > 10 * 60 * 1000 ? 'broken' : 'wait';\n// When it was recorded: the creation time in moov's mvhd box (seconds since 1904), else when it was uploaded.\nlet recordedAt = pick.uploadedAt;\nif (moov) {\n  const j = buf.indexOf('mvhd', moov[0]);\n  if (j > 0 && j + 16 < moov[1]) {\n    const secs = buf[j + 4] === 1 ? Number(buf.readBigUInt64BE(j + 8)) : buf.readUInt32BE(j + 8);\n    const t = (secs - 2082844800) * 1000;\n    if (t > Date.UTC(2015, 0, 1) && t < Date.now() + 86400000) recordedAt = new Date(t).toISOString();\n  }\n}\nconst item = $input.first();\nitem.binary.audio.fileName = pick.file;   // Castopod checks the extension\nreturn [{ json: { ...pick, state, recordedAt, error: state === 'broken'\n  ? \"This recording is incomplete (the end-of-recording data is missing): it was probably copied off the phone while the app was still recording or saving. Check it plays on the phone, then upload it again under a new name.\" : undefined },\n  binary: item.binary }];\n"
       },
       "id": "00000000-0000-4000-8002-000000000013"
+    },
+    {
+      "name": "Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "Ready?",
+              "leftValue": "={{ $json.state === 'ready' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8002-000000000014"
+    },
+    {
+      "name": "Broken?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3080,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "Broken?",
+              "leftValue": "={{ $json.state === 'broken' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8002-000000000015"
+    },
+    {
+      "name": "Recording date",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Picks the checked file (and its recording date) back up after the claim, with its SHA-256 (the episode slug).\nconst f = $('Check file').first();\nconst sha = String($('Hash').first().json.data || '').trim();\nif (!/^[0-9a-f]{64}$/.test(f.json.file ? sha : '')) throw new Error('dufs returned no SHA-256 for ' + f.json.file);\nconst { state, error, ...rec } = f.json;\nreturn [{ json: { ...rec, sha }, binary: f.binary }];\n"
+      },
+      "id": "00000000-0000-4000-8002-000000000016"
     },
     {
       "name": "Transcribe",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2860,
+        3520,
         300
       ],
       "parameters": {
@@ -339,27 +418,27 @@
           ]
         }
       },
-      "id": "00000000-0000-4000-8002-000000000014"
+      "id": "00000000-0000-4000-8002-000000000017"
     },
     {
       "name": "Check transcript",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3080,
+        3740,
         300
       ],
       "parameters": {
         "jsCode": "const r = $input.first().json, rec = $('Recording date').first().json;\nif ([429, 502, 503, 504].includes(r.statusCode)) throw new Error(`Whisper unavailable (HTTP ${r.statusCode}); retried next hour`);\nif (r.statusCode !== 200)\n  return [{ json: { ...rec, failed: true, error: `Whisper couldn't read the audio (HTTP ${r.statusCode}): ${JSON.stringify(r.body).slice(0, 300)}` } }];\nconst body = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;\nconst transcript = String(body.text || '').replace(/\\s+/g, ' ').trim();\nreturn [{ json: { ...rec, transcript, words: transcript ? transcript.split(' ').length : 0 } }];\n"
       },
-      "id": "00000000-0000-4000-8002-000000000015"
+      "id": "00000000-0000-4000-8002-000000000018"
     },
     {
       "name": "Unreadable?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        3300,
+        3960,
         300
       ],
       "parameters": {
@@ -384,14 +463,14 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8002-000000000016"
+      "id": "00000000-0000-4000-8002-000000000019"
     },
     {
       "name": "Episodes",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3520,
+        4180,
         300
       ],
       "parameters": {
@@ -410,7 +489,7 @@
           ]
         }
       },
-      "id": "00000000-0000-4000-8002-000000000017",
+      "id": "00000000-0000-4000-8002-000000000020",
       "credentials": {
         "httpBasicAuth": {
           "id": "@cred:Castopod API",
@@ -424,20 +503,20 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3740,
+        4400,
         300
       ],
       "parameters": {
         "jsCode": "const ep = $('Check transcript').first().json;\nconst podcast = $('Podcast').first().json;\nif (!podcast.id) throw new Error('No podcast in Castopod: create it in /cp-admin first');\nconst episodes = $('Episodes').all().map(i => i.json).filter(e => e && e.id && String(e.podcast_id) === String(podcast.id));\nconst number = episodes.reduce((n, e) => Math.max(n, Number(e.number) || 0), 0) + 1;\nconst recent = episodes.slice(0, 10).map(e => e.title);\nconst dateLong = new Date(ep.recordedAt).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'long', day: 'numeric', year: 'numeric' });\nconst about = String(podcast.description_markdown || '').replace(/\\s+/g, ' ').trim().slice(0, 500);\nconst prompt = `Podcast: ${podcast.title}${about ? '\\nAbout the podcast: ' + about : ''}\nRecorded on ${dateLong}.\n\nPeople who appear (correct spellings, and how speech recognition tends to mishear them):\n${$('People').first().json.people || '(none listed)'}\n\nTitles of recent episodes (don't reuse their wording):\n${recent.map(t => '- ' + t).join('\\n') || '(none yet)'}\n\nTranscript (automatic speech recognition):\n<transcript>\n${ep.transcript.slice(0, 60000)}\n</transcript>`;\nreturn [{ json: { ...ep, podcastId: podcast.id, handle: podcast.handle, number, dateLong, episodes: episodes.map(e => ({ id: e.id, slug: e.slug, published_at: e.published_at })),\n  fallbackTitle: `Episode ${number} (${dateLong})`, useAi: ep.words >= 20, prompt } }];\n"
       },
-      "id": "00000000-0000-4000-8002-000000000018"
+      "id": "00000000-0000-4000-8002-000000000021"
     },
     {
       "name": "Enough words?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        3960,
+        4620,
         300
       ],
       "parameters": {
@@ -462,14 +541,14 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8002-000000000019"
+      "id": "00000000-0000-4000-8002-000000000022"
     },
     {
       "name": "Write title",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
       "position": [
-        4180,
+        4840,
         300
       ],
       "parameters": {
@@ -485,7 +564,7 @@
           ]
         }
       },
-      "id": "00000000-0000-4000-8002-000000000020",
+      "id": "00000000-0000-4000-8002-000000000023",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
@@ -496,7 +575,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.2,
       "position": [
-        4120,
+        4780,
         520
       ],
       "parameters": {
@@ -507,7 +586,7 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8002-000000000021",
+      "id": "00000000-0000-4000-8002-000000000024",
       "credentials": {
         "openAiApi": {
           "id": "@cred:OpenAI",
@@ -520,34 +599,34 @@
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.2,
       "position": [
-        4340,
+        5000,
         700
       ],
       "parameters": {
         "schemaType": "manual",
         "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"title\": {\n      \"type\": \"string\"\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"title\",\n    \"summary\"\n  ]\n}"
       },
-      "id": "00000000-0000-4000-8002-000000000022"
+      "id": "00000000-0000-4000-8002-000000000025"
     },
     {
       "name": "Review prompt",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4840,
+        5500,
         300
       ],
       "parameters": {
         "jsCode": "const p = $('Build prompt').first().json, d = $input.first().json.output || {};\nconst ok = !!(d.title && d.summary);\nreturn [{ json: { ok, draft: { title: d.title, summary: d.summary }, prompt: `${p.prompt}\n\nDraft to check:\n<draft>\n${JSON.stringify({ title: d.title, summary: d.summary }, null, 2)}\n</draft>` } }];\n"
       },
-      "id": "00000000-0000-4000-8002-000000000023"
+      "id": "00000000-0000-4000-8002-000000000026"
     },
     {
       "name": "Draft ok?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        5060,
+        5720,
         300
       ],
       "parameters": {
@@ -572,14 +651,14 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8002-000000000024"
+      "id": "00000000-0000-4000-8002-000000000027"
     },
     {
       "name": "Review title",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
       "position": [
-        5280,
+        5940,
         300
       ],
       "parameters": {
@@ -595,7 +674,7 @@
           ]
         }
       },
-      "id": "00000000-0000-4000-8002-000000000025",
+      "id": "00000000-0000-4000-8002-000000000028",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
@@ -606,7 +685,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.2,
       "position": [
-        5220,
+        5880,
         520
       ],
       "parameters": {
@@ -617,7 +696,7 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8002-000000000026",
+      "id": "00000000-0000-4000-8002-000000000029",
       "credentials": {
         "openAiApi": {
           "id": "@cred:OpenAI",
@@ -630,34 +709,34 @@
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.2,
       "position": [
-        5440,
+        6100,
         700
       ],
       "parameters": {
         "schemaType": "manual",
         "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"title\": {\n      \"type\": \"string\"\n    },\n    \"summary\": {\n      \"type\": \"string\"\n    },\n    \"changes\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"title\",\n    \"summary\",\n    \"changes\"\n  ]\n}"
       },
-      "id": "00000000-0000-4000-8002-000000000027"
+      "id": "00000000-0000-4000-8002-000000000030"
     },
     {
       "name": "Episode fields",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        5940,
+        6600,
         300
       ],
       "parameters": {
         "jsCode": "// AI title + summary, or the dated fallback (too few words, or no valid answer after 3 tries).\nconst p = $('Build prompt').first().json;\nconst draft = $('Review prompt').isExecuted ? $('Review prompt').first().json.draft : {};\nconst rev = $('Review title').isExecuted ? ($('Review title').first().json.output || {}) : {};\nconst reviewed = !!(rev.title && rev.summary && String(rev.title).length <= 80);\nconst ai = reviewed ? rev : draft;\nconst review = reviewed ? String(rev.changes || '') : 'not reviewed';\nlet title = String(ai.title || '').trim().replace(/^[\"'“]+|[\"'”]+$/g, '');\nlet summary = String(ai.summary || '').trim();\nif (!p.useAi || !title || !summary || title.length > 80) { title = p.fallbackTitle; summary = ''; }\nconst description = (summary ? summary + '\\n\\n' : '') + `Recorded ${p.dateLong}.`;\nreturn [{ json: { ...p, title, summary, description, review, ai: title !== p.fallbackTitle, slug: 'ep-' + p.sha.slice(0, 12) },\n  binary: $('Recording date').first().binary }];\n"
       },
-      "id": "00000000-0000-4000-8002-000000000028"
+      "id": "00000000-0000-4000-8002-000000000031"
     },
     {
       "name": "Create episode",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        6160,
+        6820,
         300
       ],
       "parameters": {
@@ -727,7 +806,7 @@
           ]
         }
       },
-      "id": "00000000-0000-4000-8002-000000000029",
+      "id": "00000000-0000-4000-8002-000000000032",
       "credentials": {
         "httpBasicAuth": {
           "id": "@cred:Castopod API",
@@ -740,20 +819,20 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6380,
+        7040,
         300
       ],
       "parameters": {
         "jsCode": "// 200 new episode; 409 same audio already has an episode (slug = ep-<sha>); other 4xx refused; 5xx: retried next hour.\nconst r = $input.first().json, f = $('Episode fields').first().json;\nconst out = x => [{ json: { ...f, episodes: undefined, ...x } }];\nif (r.statusCode === 200) return out({ episodeId: Number(r.body.id), duplicate: false, publish: true });\nif (r.statusCode === 409) {\n  const ex = f.episodes.find(e => e.slug === f.slug);\n  if (!ex) throw new Error(`Castopod says ${f.slug} exists but it isn't in the episode list`);\n  return out({ episodeId: Number(ex.id), duplicate: true, publish: !ex.published_at });\n}\nif (r.statusCode >= 400 && r.statusCode < 500)\n  return out({ failed: true, error: `Castopod refused the episode (HTTP ${r.statusCode}): ${JSON.stringify(r.body).slice(0, 300)}` });\nthrow new Error(`Castopod error HTTP ${r.statusCode}; retried next hour`);\n"
       },
-      "id": "00000000-0000-4000-8002-000000000030"
+      "id": "00000000-0000-4000-8002-000000000033"
     },
     {
       "name": "Refused?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        6600,
+        7260,
         300
       ],
       "parameters": {
@@ -778,14 +857,14 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8002-000000000031"
+      "id": "00000000-0000-4000-8002-000000000034"
     },
     {
       "name": "Publish?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        6820,
+        7480,
         300
       ],
       "parameters": {
@@ -810,14 +889,14 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8002-000000000032"
+      "id": "00000000-0000-4000-8002-000000000035"
     },
     {
       "name": "Publish",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        7040,
+        7700,
         300
       ],
       "parameters": {
@@ -857,7 +936,7 @@
           ]
         }
       },
-      "id": "00000000-0000-4000-8002-000000000033",
+      "id": "00000000-0000-4000-8002-000000000036",
       "credentials": {
         "httpBasicAuth": {
           "id": "@cred:Castopod API",
@@ -870,20 +949,20 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        7260,
+        7920,
         300
       ],
       "parameters": {
         "jsCode": "const r = $input.first().json;\nif (r.statusCode !== 200 && r.statusCode !== 409) throw new Error(`Publishing failed: HTTP ${r.statusCode} ${JSON.stringify(r.body).slice(0, 300)}`);\nreturn [{ json: $('Check create').first().json }];\n"
       },
-      "id": "00000000-0000-4000-8002-000000000034"
+      "id": "00000000-0000-4000-8002-000000000037"
     },
     {
       "name": "Save marker",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        7480,
+        8140,
         300
       ],
       "parameters": {
@@ -904,7 +983,7 @@
         "rawContentType": "application/json",
         "body": "={{ JSON.stringify({ file: $json.file, sha256: $json.sha, episodeId: $json.episodeId, slug: $json.slug, duplicate: $json.duplicate, ai: $json.ai, review: $json.review, title: $json.title, summary: $json.summary, transcript: $json.transcript, recordedAt: $json.recordedAt, uploadedAt: $json.uploadedAt, processedAt: $now.toISO() }, null, 2) }}"
       },
-      "id": "00000000-0000-4000-8002-000000000035",
+      "id": "00000000-0000-4000-8002-000000000038",
       "credentials": {
         "httpBasicAuth": {
           "id": "@cred:Recordings (n8n)",
@@ -917,20 +996,20 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        7700,
+        8360,
         300
       ],
       "parameters": {
         "jsCode": "const r = $input.first().json, e = $('Check create').first().json;\nif (r.statusCode === 201) return [{ json: e }];\nif (r.statusCode === 403 && e.duplicate) return [];\nthrow new Error(`Saving processed/${e.file}.json failed (HTTP ${r.statusCode}); the episode is in Castopod, retried next hour`);\n"
       },
-      "id": "00000000-0000-4000-8002-000000000036"
+      "id": "00000000-0000-4000-8002-000000000039"
     },
     {
       "name": "Announce",
       "type": "n8n-nodes-base.discord",
       "typeVersion": 2,
       "position": [
-        7920,
+        8580,
         300
       ],
       "parameters": {
@@ -938,7 +1017,7 @@
         "options": {},
         "content": "={{ (() => { const e = $('Check create').first().json; const link = 'https://podcast.dagaflix.com/@' + e.handle + '/episodes/' + e.slug; return e.duplicate ? '🎙️ ' + e.file + ' is the same audio as an existing episode, nothing new published: ' + link : '🎙️ New family podcast episode: **' + e.title + '**' + (e.summary ? '\\n' + e.summary : '') + '\\n' + link; })() }}"
       },
-      "id": "00000000-0000-4000-8002-000000000037",
+      "id": "00000000-0000-4000-8002-000000000040",
       "credentials": {
         "discordWebhookApi": {
           "id": "@cred:Discord #media-noise",
@@ -951,20 +1030,20 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        8140,
+        8800,
         650
       ],
       "parameters": {
         "jsCode": "const f = $input.first().json;\nreturn [{ json: { file: f.file, enc: f.enc, error: f.error } }];\n"
       },
-      "id": "00000000-0000-4000-8002-000000000038"
+      "id": "00000000-0000-4000-8002-000000000041"
     },
     {
       "name": "Mark failed",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        8360,
+        9020,
         300
       ],
       "parameters": {
@@ -985,7 +1064,7 @@
         "rawContentType": "application/json",
         "body": "={{ JSON.stringify({ file: $json.file, error: $json.error, at: $now.toISO() }, null, 2) }}"
       },
-      "id": "00000000-0000-4000-8002-000000000039",
+      "id": "00000000-0000-4000-8002-000000000042",
       "credentials": {
         "httpBasicAuth": {
           "id": "@cred:Recordings (n8n)",
@@ -998,7 +1077,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        8580,
+        9240,
         300
       ],
       "parameters": {
@@ -1023,14 +1102,14 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8002-000000000040"
+      "id": "00000000-0000-4000-8002-000000000043"
     },
     {
       "name": "Report failure",
       "type": "n8n-nodes-base.discord",
       "typeVersion": 2,
       "position": [
-        8800,
+        9460,
         300
       ],
       "parameters": {
@@ -1038,7 +1117,7 @@
         "options": {},
         "content": "=⚠️ Family podcast: couldn't publish **{{ $('Failure').first().json.file }}**: {{ $('Failure').first().json.error }}\nIt stays in the inbox and is skipped from now on. To retry after fixing it, open the **family podcast** workflow in n8n and click **Run now** (it retries skipped recordings)."
       },
-      "id": "00000000-0000-4000-8002-000000000041",
+      "id": "00000000-0000-4000-8002-000000000044",
       "credentials": {
         "discordWebhookApi": {
           "id": "@cred:Discord #alerts",
@@ -1048,7 +1127,7 @@
     }
   ],
   "connections": {
-    "Every 10 minutes": {
+    "Every minute": {
       "main": [
         [
           {
@@ -1096,7 +1175,47 @@
       "main": [
         [
           {
+            "node": "Download",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download": {
+      "main": [
+        [
+          {
+            "node": "Check file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check file": {
+      "main": [
+        [
+          {
+            "node": "Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready?": {
+      "main": [
+        [
+          {
             "node": "Claim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Broken?",
             "type": "main",
             "index": 0
           }
@@ -1159,17 +1278,6 @@
       ]
     },
     "Hash": {
-      "main": [
-        [
-          {
-            "node": "Download",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Download": {
       "main": [
         [
           {
@@ -1473,6 +1581,17 @@
         [
           {
             "node": "Announce",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Broken?": {
+      "main": [
+        [
+          {
+            "node": "Failure",
             "type": "main",
             "index": 0
           }
