@@ -87,7 +87,7 @@
         300
       ],
       "parameters": {
-        "jsCode": "// One recording per run: the oldest settled one in inbox/ without a marker in processed/.\n// processed/<file>.json        done (title, summary, transcript, episode id)\n// processed/<file>.failed.json gave up (bad audio, Castopod refused it): scheduled runs skip it, \"Run now\" retries it\n// processed/<file>.claim-<hour>.json  a run is working on it. dufs never overwrites, so writing the claim is the lock: two\n//   overlapping runs can't both take a file, and a run that died is retried by a scheduled run the next hour.\nconst manual = $('Run now').isExecuted;\nconst hour = new Date().toISOString().slice(0, 13).replace(/[-T]/g, '');\nconst files = ($('List inbox').first().json.paths || []).filter(p => p.path_type === 'File');\nconst done = new Set(), failed = new Set(), claimed = new Set();\nfor (const p of ($('List processed').first().json.paths || [])) {\n  if (p.path_type !== 'File') continue;\n  let m;\n  if ((m = p.name.match(/^(.*)\\.failed\\.json$/))) failed.add(m[1]);\n  else if ((m = p.name.match(/^(.*)\\.claim-(\\w+)\\.json$/))) { if (m[2] === hour) claimed.add(m[1]); }\n  else if ((m = p.name.match(/^(.*)\\.json$/))) done.add(m[1]);\n}\n// a slow or resumed upload is never read half-written; Run now only waits a minute (you just uploaded and are watching)\nconst settled = Date.now() - (manual ? 1 : 10) * 60 * 1000;\nconst next = files\n  .filter(f => /\\.(m4a|mp3)$/i.test(f.name) && f.mtime < settled && !done.has(f.name)\n    && (manual || (!failed.has(f.name) && !claimed.has(f.name))))\n  .sort((a, b) => a.mtime - b.mtime)[0];\nif (!next) return [];\nconst enc = encodeURIComponent(next.name);\nreturn [{ json: { file: next.name, enc, uploadedAt: new Date(next.mtime).toISOString(),\n  claim: `${enc}.claim-${manual ? 'manual' + Date.now() : hour}.json` } }];\n"
+        "jsCode": "// One recording per run: the oldest settled one in inbox/ without a marker in processed/.\n// processed/<file>.json        done (title, summary, transcript, episode id)\n// processed/<file>.failed.json gave up (bad audio, Castopod refused it): scheduled runs skip it, \"Run now\" retries it\n// processed/<file>.claim-<hour>.json  a run is working on it. dufs never overwrites, so writing the claim is the lock: two\n//   overlapping runs can't both take a file, and a run that died is retried by a scheduled run the next hour.\n// processed/<file>.claim-manual<ms>.json  \"Run now\" is working on it: scheduled runs leave the file alone for an hour\nconst manual = $('Run now').isExecuted;\nconst hour = new Date().toISOString().slice(0, 13).replace(/[-T]/g, '');\nconst files = ($('List inbox').first().json.paths || []).filter(p => p.path_type === 'File');\nconst done = new Set(), failed = new Set(), claimed = new Set();\nfor (const p of ($('List processed').first().json.paths || [])) {\n  if (p.path_type !== 'File') continue;\n  let m;\n  if ((m = p.name.match(/^(.*)\\.failed\\.json$/))) failed.add(m[1]);\n  else if ((m = p.name.match(/^(.*)\\.claim-(\\w+)\\.json$/))) { if (m[2] === hour || (/^manual\\d+$/.test(m[2]) && Date.now() - Number(m[2].slice(6)) < 3600000)) claimed.add(m[1]); }\n  else if ((m = p.name.match(/^(.*)\\.json$/))) done.add(m[1]);\n}\n// a slow or resumed upload is never read half-written; Run now only waits a minute (you just uploaded and are watching)\nconst settled = Date.now() - (manual ? 1 : 10) * 60 * 1000;\nconst next = files\n  .filter(f => /\\.(m4a|mp3)$/i.test(f.name) && f.mtime < settled && !done.has(f.name)\n    && (manual || (!failed.has(f.name) && !claimed.has(f.name))))\n  .sort((a, b) => a.mtime - b.mtime)[0];\nif (!next) return [];\nconst enc = encodeURIComponent(next.name);\nreturn [{ json: { file: next.name, enc, uploadedAt: new Date(next.mtime).toISOString(),\n  claim: `${enc}.claim-${manual ? 'manual' + Date.now() : hour}.json` } }];\n"
       },
       "id": "00000000-0000-4000-8002-000000000005"
     },
@@ -889,7 +889,14 @@
       "parameters": {
         "method": "PUT",
         "url": "={{ 'http://recordings.media.svc.cluster.local:5000/processed/' + $json.enc + '.json' }}",
-        "options": {},
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBasicAuth",
         "sendBody": true,
@@ -906,11 +913,24 @@
       }
     },
     {
+      "name": "Marker saved?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7700,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const r = $input.first().json, e = $('Check create').first().json;\nif (r.statusCode === 201) return [{ json: e }];\nif (r.statusCode === 403 && e.duplicate) return [];\nthrow new Error(`Saving processed/${e.file}.json failed (HTTP ${r.statusCode}); the episode is in Castopod, retried next hour`);\n"
+      },
+      "id": "00000000-0000-4000-8002-000000000036"
+    },
+    {
       "name": "Announce",
       "type": "n8n-nodes-base.discord",
       "typeVersion": 2,
       "position": [
-        7700,
+        7920,
         300
       ],
       "parameters": {
@@ -918,7 +938,7 @@
         "options": {},
         "content": "={{ (() => { const e = $('Check create').first().json; const link = 'https://podcast.dagaflix.com/@' + e.handle + '/episodes/' + e.slug; return e.duplicate ? '🎙️ ' + e.file + ' is the same audio as an existing episode, nothing new published: ' + link : '🎙️ New family podcast episode: **' + e.title + '**' + (e.summary ? '\\n' + e.summary : '') + '\\n' + link; })() }}"
       },
-      "id": "00000000-0000-4000-8002-000000000036",
+      "id": "00000000-0000-4000-8002-000000000037",
       "credentials": {
         "discordWebhookApi": {
           "id": "@cred:Discord #media-noise",
@@ -931,20 +951,20 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        7920,
+        8140,
         650
       ],
       "parameters": {
         "jsCode": "const f = $input.first().json;\nreturn [{ json: { file: f.file, enc: f.enc, error: f.error } }];\n"
       },
-      "id": "00000000-0000-4000-8002-000000000037"
+      "id": "00000000-0000-4000-8002-000000000038"
     },
     {
       "name": "Mark failed",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        8140,
+        8360,
         300
       ],
       "parameters": {
@@ -965,7 +985,7 @@
         "rawContentType": "application/json",
         "body": "={{ JSON.stringify({ file: $json.file, error: $json.error, at: $now.toISO() }, null, 2) }}"
       },
-      "id": "00000000-0000-4000-8002-000000000038",
+      "id": "00000000-0000-4000-8002-000000000039",
       "credentials": {
         "httpBasicAuth": {
           "id": "@cred:Recordings (n8n)",
@@ -978,7 +998,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        8360,
+        8580,
         300
       ],
       "parameters": {
@@ -1003,14 +1023,14 @@
         },
         "options": {}
       },
-      "id": "00000000-0000-4000-8002-000000000039"
+      "id": "00000000-0000-4000-8002-000000000040"
     },
     {
       "name": "Report failure",
       "type": "n8n-nodes-base.discord",
       "typeVersion": 2,
       "position": [
-        8580,
+        8800,
         300
       ],
       "parameters": {
@@ -1018,7 +1038,7 @@
         "options": {},
         "content": "=⚠️ Family podcast: couldn't publish **{{ $('Failure').first().json.file }}**: {{ $('Failure').first().json.error }}\nIt stays in the inbox and is skipped from now on. To retry after fixing it, open the **family podcast** workflow in n8n and click **Run now** (it retries skipped recordings)."
       },
-      "id": "00000000-0000-4000-8002-000000000040",
+      "id": "00000000-0000-4000-8002-000000000041",
       "credentials": {
         "discordWebhookApi": {
           "id": "@cred:Discord #alerts",
@@ -1438,6 +1458,17 @@
       ]
     },
     "Save marker": {
+      "main": [
+        [
+          {
+            "node": "Marker saved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marker saved?": {
       "main": [
         [
           {
