@@ -1,0 +1,121 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  # Healthy network: nothing fires.
+  - interval: 1m
+    input_series:
+      - {series: 'unpoller_controller_up', values: '1x60'}
+      - {series: 'unpoller_prometheus_cache_age_seconds', values: '30x60'}
+      - {series: 'unpoller_device_wan_status{name="Cloud Gateway Ultra",status="online"}', values: '1x60'}
+      - {series: 'unpoller_device_wan_availability_percent{name="Cloud Gateway Ultra",port="eth4"}', values: '100x60'}
+      - {series: 'unpoller_device_wan_latency_seconds{name="Cloud Gateway Ultra",port="eth4"}', values: '0.003x60'}
+      - {series: 'unpoller_device_uptime_seconds{name="U7-Pro-Wall",type="uap"}', values: '1000+60x60'}
+      - {series: 'unpoller_device_temperature_celsius{name="Cloud Gateway Ultra",temp_area="CPU",type="udm"}', values: '44x60'}
+      - {series: 'unpoller_device_cpu_utilization_ratio{name="Cloud Gateway Ultra",type="udm"}', values: '0.4x60'}
+      - {series: 'unpoller_device_memory_utilization_ratio{name="Cloud Gateway Ultra",type="udm"}', values: '0.65x60'}
+      - {series: 'unpoller_dhcp_utilization_percent{network="Default"}', values: '16x60'}
+    alert_rule_test:
+      - {eval_time: 60m, alertname: UniFiMetricsMissing, exp_alerts: []}
+      - {eval_time: 60m, alertname: UniFiWANDown, exp_alerts: []}
+      - {eval_time: 60m, alertname: UniFiWANPacketLoss, exp_alerts: []}
+      - {eval_time: 60m, alertname: UniFiWANLatencyHigh, exp_alerts: []}
+      - {eval_time: 60m, alertname: UniFiDeviceOffline, exp_alerts: []}
+      - {eval_time: 60m, alertname: UniFiGatewayHot, exp_alerts: []}
+      - {eval_time: 60m, alertname: UniFiGatewayOverloaded, exp_alerts: []}
+      - {eval_time: 60m, alertname: UniFiDHCPPoolNearlyFull, exp_alerts: []}
+
+  # WAN drops at minute 10; the AC Pro stops reporting at minute 10 (uptime frozen).
+  - interval: 1m
+    input_series:
+      - {series: 'unpoller_controller_up', values: '1x60'}
+      - {series: 'unpoller_device_wan_status{name="Cloud Gateway Ultra",status="online"}', values: '1x9 0x50'}
+      - {series: 'unpoller_device_uptime_seconds{name="AC Pro",type="uap"}', values: '100+60x9 640x50'}
+    alert_rule_test:
+      - {eval_time: 11m, alertname: UniFiWANDown, exp_alerts: []}
+      - eval_time: 13m
+        alertname: UniFiWANDown
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: Internet down (UCG reports no WAN online)
+              description: The UCG has no online WAN. Public services (popcorn/requests/books/join.dagaflix.com, Plex remote) are unreachable from outside.
+      - {eval_time: 27m, alertname: UniFiDeviceOffline, exp_alerts: []}
+      - eval_time: 29m
+        alertname: UniFiDeviceOffline
+        exp_alerts:
+          - exp_labels: {severity: warning, name: AC Pro, type: uap}
+            exp_annotations:
+              summary: UniFi uap AC Pro is offline
+              description: The controller hasn't heard from AC Pro for 20 minutes. Check power/PoE and its cable, or remove it in UniFi Devices if it's retired.
+
+  # A device first seen with a constant uptime isn't flagged until it has 15 minutes of history.
+  - interval: 1m
+    input_series:
+      - {series: 'unpoller_controller_up', values: '1x40'}
+      - {series: 'unpoller_device_uptime_seconds{name="New AP",type="uap"}', values: '_x20 50x20'}
+    alert_rule_test:
+      - {eval_time: 38m, alertname: UniFiDeviceOffline, exp_alerts: []}
+
+  # unpoller loses its login at minute 5: UniFiMetricsMissing fires, WAN/device alerts stay quiet.
+  - interval: 1m
+    input_series:
+      - {series: 'unpoller_controller_up', values: '1x4 0x40'}
+      - {series: 'unpoller_device_uptime_seconds{name="U7-Pro-Wall",type="uap"}', values: '1000+60x4 1240x40'}
+    alert_rule_test:
+      - {eval_time: 14m, alertname: UniFiMetricsMissing, exp_alerts: []}
+      - eval_time: 16m
+        alertname: UniFiMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: No fresh UniFi metrics from unpoller
+              description: unpoller is down, can't log in to the UCG (local account `unpoller`, Vault secret/unpoller) or its poll is stuck. UniFi alerts are blind until it's back.
+      - {eval_time: 40m, alertname: UniFiWANDown, exp_alerts: []}
+      - {eval_time: 40m, alertname: UniFiDeviceOffline, exp_alerts: []}
+
+  # Gateway thresholds, WAN degradation and DHCP.
+  - interval: 1m
+    input_series:
+      - {series: 'unpoller_controller_up', values: '1x60'}
+      - {series: 'unpoller_device_temperature_celsius{name="Cloud Gateway Ultra",temp_area="CPU",type="udm"}', values: '85x60'}
+      - {series: 'unpoller_device_cpu_utilization_ratio{name="Cloud Gateway Ultra",type="udm"}', values: '0.3x60'}
+      - {series: 'unpoller_device_memory_utilization_ratio{name="Cloud Gateway Ultra",type="udm"}', values: '0.95x60'}
+      - {series: 'unpoller_device_wan_availability_percent{name="Cloud Gateway Ultra",port="eth4"}', values: '80x60'}
+      - {series: 'unpoller_device_wan_latency_seconds{name="Cloud Gateway Ultra",port="eth4"}', values: '0.25x60'}
+      - {series: 'unpoller_dhcp_utilization_percent{network="Default"}', values: '95x60'}
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: UniFiGatewayHot
+        exp_alerts:
+          - exp_labels: {severity: warning, name: Cloud Gateway Ultra, temp_area: CPU, type: udm}
+            exp_annotations:
+              summary: Cloud Gateway Ultra CPU at 85°C
+              description: The gateway has run over 80°C for 15 minutes (normally mid-40s). Check airflow around it.
+      - eval_time: 35m
+        alertname: UniFiGatewayOverloaded
+        exp_alerts:
+          - exp_labels: {severity: warning, name: Cloud Gateway Ultra}
+            exp_annotations:
+              summary: Cloud Gateway Ultra CPU or memory over 90% for 30 minutes
+              description: Sustained load on the gateway can drop throughput or break IDS/IPS. Check the UCG's processes in UniFi, or a client flooding the network.
+      - eval_time: 20m
+        alertname: UniFiWANPacketLoss
+        exp_alerts:
+          - exp_labels: {severity: warning, name: Cloud Gateway Ultra, port: eth4}
+            exp_annotations:
+              summary: WAN availability 80% on eth4
+              description: The UCG's WAN monitors are losing probes (normally 100%). Likely an ISP or modem problem.
+      - eval_time: 20m
+        alertname: UniFiWANLatencyHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, name: Cloud Gateway Ultra, port: eth4}
+            exp_annotations:
+              summary: WAN latency 250ms on eth4
+              description: The UCG's WAN latency has been over 100 ms for 15 minutes (normally a few ms).
+      - eval_time: 35m
+        alertname: UniFiDHCPPoolNearlyFull
+        exp_alerts:
+          - exp_labels: {severity: warning, network: Default}
+            exp_annotations:
+              summary: DHCP pool for Default is 95% used
+              description: New devices on Default will soon get no address. Widen the range or shorten lease time in UniFi Networks.

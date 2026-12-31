@@ -1,6 +1,6 @@
 apiVersion: v2
 name: unifi-monitoring
-description: Grafana dashboards for the UniFi network (metrics from unpoller)
+description: Grafana dashboards and Prometheus alerts for the UniFi network (metrics from unpoller)
 type: application
 version: 0.1.0
 # dashboards/*.json: unpoller/dashboards v2.0.0 Prometheus dashboards (Client Insights, Network Sites, UAP, USG, USW),

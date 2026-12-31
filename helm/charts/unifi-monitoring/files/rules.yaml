@@ -1,0 +1,83 @@
+groups:
+  - name: unifi
+    rules:
+      # The poller itself: pod gone, can't log in to the UCG, or its background poll stuck. Every other UniFi
+      # alert depends on this data, so they're all gated on unpoller_controller_up == 1.
+      - alert: UniFiMetricsMissing
+        expr: |
+          absent(unpoller_controller_up) or unpoller_controller_up == 0
+          or unpoller_prometheus_cache_age_seconds > 600
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: No fresh UniFi metrics from unpoller
+          description: unpoller is down, can't log in to the UCG (local account `unpoller`, Vault secret/unpoller) or its poll is stuck. UniFi alerts are blind until it's back.
+
+      # No WAN reports "online". The Discord message can't leave the house while this is true: expect it (and the
+      # resolve) once the internet is back, which still records when and for how long it was down.
+      - alert: UniFiWANDown
+        expr: |
+          absent(unpoller_device_wan_status{status="online"} == 1)
+          and on() unpoller_controller_up == 1
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Internet down (UCG reports no WAN online)
+          description: The UCG has no online WAN. Public services (popcorn/requests/books/join.dagaflix.com, Plex remote) are unreachable from outside.
+
+      - alert: UniFiWANPacketLoss
+        expr: unpoller_device_wan_availability_percent < 95 and on() unpoller_controller_up == 1
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: WAN availability {{ printf "%.0f" $value }}% on {{ $labels.port }}
+          description: The UCG's WAN monitors are losing probes (normally 100%). Likely an ISP or modem problem.
+
+      - alert: UniFiWANLatencyHigh
+        expr: unpoller_device_wan_latency_seconds > 0.1 and on() unpoller_controller_up == 1
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: WAN latency {{ humanizeDuration $value }} on {{ $labels.port }}
+          description: The UCG's WAN latency has been over 100 ms for 15 minutes (normally a few ms).
+
+      # A device the controller can't reach keeps its last reported uptime, so uptime stops moving. The offset
+      # clause skips devices seen for less than 15 minutes (fresh adoption or unpoller restart).
+      - alert: UniFiDeviceOffline
+        expr: |
+          changes(unpoller_device_uptime_seconds[15m]) == 0
+          and unpoller_device_uptime_seconds offset 15m
+          and on() unpoller_controller_up == 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: UniFi {{ $labels.type }} {{ $labels.name }} is offline
+          description: The controller hasn't heard from {{ $labels.name }} for 20 minutes. Check power/PoE and its cable, or remove it in UniFi Devices if it's retired.
+
+      - alert: UniFiGatewayHot
+        expr: unpoller_device_temperature_celsius{type="udm"} > 80
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.name }} {{ $labels.temp_area }} at {{ printf "%.0f" $value }}°C'
+          description: The gateway has run over 80°C for 15 minutes (normally mid-40s). Check airflow around it.
+
+      - alert: UniFiGatewayOverloaded
+        expr: |
+          max by (name) (
+            label_replace(unpoller_device_cpu_utilization_ratio{type="udm"}, "resource", "CPU", "", "")
+            or label_replace(unpoller_device_memory_utilization_ratio{type="udm"}, "resource", "memory", "", "")
+          ) > 0.9
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.name }} CPU or memory over 90% for 30 minutes'
+          description: Sustained load on the gateway can drop throughput or break IDS/IPS. Check the UCG's processes in UniFi, or a client flooding the network.
+
+      - alert: UniFiDHCPPoolNearlyFull
+        expr: unpoller_dhcp_utilization_percent > 90
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: DHCP pool for {{ $labels.network }} is {{ printf "%.0f" $value }}% used
+          description: New devices on {{ $labels.network }} will soon get no address. Widen the range or shorten lease time in UniFi Networks.
