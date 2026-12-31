@@ -44,6 +44,8 @@ alertmanager:
         discord_configs:
           - webhook_url_file: /etc/alertmanager/secrets/discord/webhook-alerts
             send_resolved: true
+            title: '{{ template "discord.title" . }}'
+            message: '{{ template "discord.message" . }}'
     inhibit_rules:
       - source_matchers: ['severity = "critical"']
         target_matchers: ['severity =~ "warning|info"']
@@ -54,6 +56,51 @@ alertmanager:
       - source_matchers: ['alertname = "InfoInhibitor"']
         target_matchers: ['severity = "info"']
         equal: [namespace]
+  # Discord message layout (config.templates already loads /etc/alertmanager/config/*.tmpl). Not rendered by Helm.
+  templateFiles:
+    discord.tmpl: |
+      {{/* Discord #alerts: one line of title, then per alert a bold summary, its description and one short context line.
+           Only a few labels are shown (where the problem is), never the full label dump. Times are US Eastern. */}}
+
+      {{ define "discord.title" -}}
+      {{- if eq .Status "firing" -}}
+      {{- if eq .CommonLabels.severity "critical" }}🔴{{ else }}🟠{{ end }} {{ .CommonLabels.alertname }}
+      {{- if gt (len .Alerts.Firing) 1 }} ×{{ len .Alerts.Firing }}{{ end }}
+      {{- else -}}
+      ✅ Resolved: {{ .CommonLabels.alertname }}
+      {{- if gt (len .Alerts.Resolved) 1 }} ×{{ len .Alerts.Resolved }}{{ end }}
+      {{- end -}}
+      {{- end }}
+
+      {{ define "discord.where" -}}
+      {{- range stringSlice "namespace" "pod" "container" "node" "instance" "name" "persistentvolumeclaim" "job_name" "device" "ups" -}}
+      {{- with index $.Labels . }}`{{ . }}` · {{ end -}}
+      {{- end -}}
+      {{- end }}
+
+      {{ define "discord.message" -}}
+      {{- range $i, $a := .Alerts.Firing -}}
+      {{- if lt $i 8 }}
+      **{{ or $a.Annotations.summary $a.Labels.alertname }}**
+      {{ with $a.Annotations.description }}{{ . }}
+      {{ end -}}
+      {{ template "discord.where" $a }}since {{ $a.StartsAt | tz "America/New_York" | date "Jan 2 3:04 PM" }}
+      {{- with $a.Annotations.runbook_url }} · [runbook](<{{ . }}>){{ end }}
+      {{ end -}}
+      {{- end -}}
+      {{- if gt (len .Alerts.Firing) 8 }}
+      …{{ len .Alerts.Firing }} firing in total, first 8 shown.
+      {{ end -}}
+      {{- if .Alerts.Resolved }}{{ if .Alerts.Firing }}
+      **Resolved**{{ end }}
+      {{- range $i, $a := .Alerts.Resolved -}}
+      {{- if lt $i 8 }}
+      ✅ {{ or $a.Annotations.summary $a.Labels.alertname }}
+      {{ template "discord.where" $a }}after {{ humanizeDuration ($a.EndsAt.Sub $a.StartsAt).Seconds }}
+      {{- end -}}
+      {{- end -}}
+      {{- end -}}
+      {{- end }}
   alertmanagerSpec:
     secrets: [discord]   # -> /etc/alertmanager/secrets/discord/<key>
     storage:
