@@ -8,7 +8,7 @@ controllers:
       app:
         image:
           repository: lscr.io/linuxserver/radarr
-          tag: 7.0.3.10918-ls329
+          tag: 7.1.2.11103-ls333
         env:
           TZ: America/New_York
           PUID: "1029"
