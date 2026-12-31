@@ -15,8 +15,10 @@ groups:
         annotations:
           summary: "{{ $labels.service }} metrics endpoint is down"
           description: "Prometheus can't scrape {{ $labels.pod }} (pod down or Exportarr sidecar failing)."
+      # wigornot is a low-priority, flaky indexer: ignore failures where it is the only indexer named
+      # (a failure listing it alongside another indexer, or "all indexers", still alerts).
       - alert: MediaAppHealthIssue
-        expr: '{__name__=~"(sonarr|radarr|prowlarr)_system_health_issues", namespace="media", message!=""} > 0'
+        expr: '{__name__=~"(sonarr|radarr|prowlarr)_system_health_issues", namespace="media", message!="", message!~`Indexers? (are )?unavailable due to failures[^:]*: wigornot( \(Prowlarr\))?`} > 0'
         for: 1h
         labels: {severity: warning}
         annotations:

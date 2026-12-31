@@ -8,7 +8,7 @@ controllers:
       app:
         image:
           repository: lscr.io/linuxserver/prowlarr
-          tag: 3.1.0.5799-ls171
+          tag: 3.2.1.5871-ls175
         env:
           TZ: America/New_York
           PUID: "1029"
