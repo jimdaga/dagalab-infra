@@ -1,0 +1,8 @@
+# Rules live in files/rules.yaml, read verbatim, so Helm never parses Prometheus' own label templates.
+# Unit tests: files/rules_test.yaml (promtool test rules).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: unifi
+spec:
+{{ .Files.Get "files/rules.yaml" | indent 2 }}
