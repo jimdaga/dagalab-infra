@@ -1,0 +1,8 @@
+apiVersion: v2
+name: unifi-monitoring
+description: Grafana dashboards for the UniFi network (metrics from unpoller)
+type: application
+version: 0.1.0
+# dashboards/*.json: unpoller/dashboards v2.0.0 Prometheus dashboards (Client Insights, Network Sites, UAP, USG, USW),
+# made sidecar-ready: one ${datasource} variable instead of __inputs / hard-coded datasource UIDs, stable dagalab-unifi-*
+# UIDs, and the UAP dashboard's "Now" clock panel removed (grafana-clock-panel isn't installed).

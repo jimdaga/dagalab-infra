@@ -1,0 +1,53 @@
+# UnPoller: Prometheus metrics from the UniFi Network app on the UCG (https://192.168.3.1): gateway/WAN, switches,
+# APs, per-client stats and site totals. Logs in with the local UniFi account `unpoller` (Network: View Only, no
+# remote access); its login is in Vault secret/unpoller (username, password) -> ExternalSecret `unpoller`.
+# Configured entirely by env (UP_<SECTION>_<KEY>); the image's built-in up.conf supplies the rest.
+# Dashboards: helm/charts/unifi-monitoring. Client metrics are on (and DPI off) for now: review series count once
+# there's real data.
+controllers:
+  unpoller:
+    containers:
+      app:
+        image:
+          repository: ghcr.io/unpoller/unpoller
+          tag: v5.15.2
+        env:
+          UP_UNIFI_DEFAULT_URL: https://192.168.3.1
+          UP_UNIFI_DEFAULT_VERIFY_SSL: "false"   # UCG certificate is self-signed
+          UP_UNIFI_DEFAULT_SITES: all
+          UP_UNIFI_DEFAULT_SAVE_SITES: "true"
+          UP_UNIFI_DEFAULT_SAVE_DPI: "false"     # ~150 series per client; needs Traffic Identification on the UCG
+          UP_INFLUXDB_DISABLE: "true"
+          UP_PROMETHEUS_HTTP_LISTEN: 0.0.0.0:9130
+          UP_PROMETHEUS_INTERVAL: 60s            # background poll of the UCG; scrapes read the cache
+          UP_POLLER_QUIET: "true"                # only startup + error logs
+        envFrom:
+          - secretRef:
+              name: unpoller   # UP_UNIFI_DEFAULT_USER, UP_UNIFI_DEFAULT_PASS
+        probes:
+          liveness: &probe
+            enabled: true
+          readiness: *probe
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 256Mi
+
+service:
+  app:
+    controller: unpoller
+    ports:
+      metrics:
+        port: 9130
+
+serviceMonitor:
+  app:
+    service:
+      identifier: app
+    endpoints:
+      - port: metrics
+        path: /metrics
+        interval: 60s   # matches UP_PROMETHEUS_INTERVAL; faster scrapes would only re-read the cache
+        scrapeTimeout: 30s
